@@ -179,6 +179,33 @@ private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
     return screen
 }
 
+private struct WindowHit {
+    let element: AXUIElement
+    let point: CGPoint
+}
+
+private func hitWindow(_ window: VisibleWindow, in visible: [VisibleWindow], screens: [Display],
+                       allowed: [AXUIElement]) -> WindowHit? {
+    guard let index = visible.firstIndex(where: { $0.id == window.id }),
+          let screen = owningDisplay(window.frame, screens) else { return nil }
+    let viewport = window.frame.intersection(screen.bounds)
+    let regions = exposedRegions(of: viewport, behind: visible.prefix(index).map(\.frame))
+    let system = AXUIElementCreateSystemWide()
+    for region in regions.prefix(5) {
+        let point = CGPoint(x: region.midX, y: region.midY)
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+              let hit else { continue }
+        let windowElement = (attribute(hit, kAXRoleAttribute) as? String) == kAXWindowRole ? hit : elementAttribute(hit, kAXWindowAttribute)
+        guard let windowElement else { continue }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(windowElement, &pid) == .success, pid == window.pid,
+              allowed.contains(where: { CFEqual($0, windowElement) }) else { continue }
+        return WindowHit(element: windowElement, point: point)
+    }
+    return nil
+}
+
 @MainActor private func candidates(_ screens: [Display], sources: Set<Int>, diagnostics: Bool = false, result: inout MoveResult) throws -> [Candidate] {
     let visible = try visibleWindows()
     var found: [Candidate] = []
@@ -212,7 +239,12 @@ private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
                         abs(frame.width - visibleWindow.frame.width) + abs(frame.height - visibleWindow.frame.height)
                     }
                     let nearest = snapshots.min { distance($0.1) < distance($1.1) }?.1
-                    result.details.append("\(app.localizedName ?? "Application"): AX matches=\(matches.count), AX windows=\(snapshots.count); visible \(describeFrame(visibleWindow.frame)); nearest AX \(describeFrame(nearest)).")
+                    let visibleIndex = visible.firstIndex(where: { $0.id == visibleWindow.id }) ?? 0
+                    let viewport = visibleWindow.frame.intersection(owningDisplay(visibleWindow.frame, screens)?.bounds ?? visibleWindow.frame)
+                    let exposed = exposedRegions(of: viewport, behind: visible.prefix(visibleIndex).map(\.frame))
+                    let hit = hitWindow(visibleWindow, in: visible, screens: screens, allowed: windows)
+                    let hitDescription = hit.map { "yes at [x=\($0.point.x), y=\($0.point.y)], AX \(describeFrame(frameOf($0.element)))" } ?? "no exposed association"
+                    result.details.append("\(app.localizedName ?? "Application"): AX matches=\(matches.count), AX windows=\(snapshots.count); visible \(describeFrame(visibleWindow.frame)); nearest AX \(describeFrame(nearest)); exposed regions=\(exposed.count); public hit match=\(hitDescription).")
                 }
                 continue
             }
@@ -357,7 +389,7 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
                                   scaleSize: scaleSize, keepInside: keepInside, relativePosition: relativePosition)
         let positionAccepted = setPosition(element, desired.origin)
         let resizable = canSet(element, kAXSizeAttribute)
-        let sizeAccepted = !resizable || setSize(element, desired.size)
+        let sizeStatus = resizable ? (setSize(element, desired.size) ? "accepted" : "rejected") : "not requested"
         // Apps may handle the AX request asynchronously and impose minimum sizes.
         try await Task.sleep(for: .milliseconds(80))
         if keepInside, let actual = frameOf(element) {
@@ -390,7 +422,7 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
             result.moved += 1
             if !framesMatch(actual, desired, tolerance: 2) || !framesMatch(visual, desired, tolerance: 2) {
                 result.constrained += 1
-                result.details.append("\(window.app): transferred \(window.display.number)->\(target.number); before \(describeFrame(window.frame)); requested \(describeFrame(desired)); AX \(describeFrame(actual)); WindowServer \(describeFrame(visual)); initial position accepted=\(positionAccepted), size accepted=\(sizeAccepted), resizable=\(resizable), resize retried=\(resizeRetried), retry accepted=\(retryAccepted).")
+                result.details.append("\(window.app): transferred \(window.display.number)->\(target.number); before \(describeFrame(window.frame)); requested \(describeFrame(desired)); AX \(describeFrame(actual)); WindowServer \(describeFrame(visual)); initial position accepted=\(positionAccepted), initial resize=\(sizeStatus), size settable=\(resizable), resize retried=\(resizeRetried), retry accepted=\(retryAccepted).")
             }
         } else {
             // Roll back using the same live AX reference, never a title/geometry lookup.
@@ -401,7 +433,7 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
             let restored = frameOf(element).map { framesMatch($0, window.frame) } == true &&
                 visualFrame(windowID: window.windowID, pid: window.pid).map { framesMatch($0, window.frame) } == true
             result.failed += 1
-            result.details.append("\(window.app): transfer \(window.display.number)->\(target.number) failed; before \(describeFrame(window.frame)); requested \(describeFrame(desired)); AX before rollback \(describeFrame(actual)); WindowServer before rollback \(describeFrame(visual)); initial position accepted=\(positionAccepted), size accepted=\(sizeAccepted); \(restored ? "original geometry restored" : "rollback could not be verified").")
+            result.details.append("\(window.app): transfer \(window.display.number)->\(target.number) failed; before \(describeFrame(window.frame)); requested \(describeFrame(desired)); AX before rollback \(describeFrame(actual)); WindowServer before rollback \(describeFrame(visual)); initial position accepted=\(positionAccepted), initial resize=\(sizeStatus); \(restored ? "original geometry restored" : "rollback could not be verified").")
         }
     }
     return String(decoding: try JSONEncoder().encode(result), as: UTF8.self)

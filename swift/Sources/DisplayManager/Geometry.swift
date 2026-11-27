@@ -50,3 +50,31 @@ func isLikelyNativeFullscreen(_ frame: CGRect, bounds: CGRect, workArea: CGRect,
     return framesMatch(frame, bounds, tolerance: tolerance) &&
            !framesMatch(frame, workArea, tolerance: tolerance)
 }
+
+// Subtract front-window rectangles without reading pixels or window contents.
+// Keeping only the largest regions can omit a narrow exposed area, but never
+// invents an exposed point. The cap bounds work on heavily overlapped desktops.
+func exposedRegions(of frame: CGRect, behind occluders: [CGRect]) -> [CGRect] {
+    guard validFrame(frame) else { return [] }
+    var regions = [frame]
+    for blocker in occluders where validFrame(blocker) {
+        var next: [CGRect] = []
+        for region in regions {
+            let intersection = region.intersection(blocker)
+            if intersection.isNull || intersection.width <= 0 || intersection.height <= 0 {
+                next.append(region)
+                continue
+            }
+            let pieces = [
+                CGRect(x: region.minX, y: region.minY, width: region.width, height: intersection.minY - region.minY),
+                CGRect(x: region.minX, y: intersection.maxY, width: region.width, height: region.maxY - intersection.maxY),
+                CGRect(x: region.minX, y: intersection.minY, width: intersection.minX - region.minX, height: intersection.height),
+                CGRect(x: intersection.maxX, y: intersection.minY, width: region.maxX - intersection.maxX, height: intersection.height)
+            ]
+            next.append(contentsOf: pieces.filter { validFrame($0) && $0.width >= 4 && $0.height >= 4 })
+        }
+        regions = Array(next.sorted { $0.width * $0.height > $1.width * $1.height }.prefix(128))
+        if regions.isEmpty { break }
+    }
+    return regions
+}

@@ -2,7 +2,7 @@
 
 Move groups of macOS windows between connected displays, keeping their relative positions and sizes. Uses public AppKit, Accessibility and Core Graphics APIs through [Raycast's official Swift bridge](https://github.com/raycast/extensions-swift-tools).
 
-**Development preview: not ready for Store submission.** See [TESTING.md](TESTING.md) for verified results and remaining acceptance checks. The canonical source is [emaba/raycast-display-manager](https://github.com/emaba/raycast-display-manager). It stays private during development.
+**Development preview: not ready for Store submission.** See [VALIDATION.md](VALIDATION.md) for verified results and outstanding defects, and [TESTING.md](TESTING.md) for the acceptance matrix. The canonical source is [emaba/raycast-display-manager](https://github.com/emaba/raycast-display-manager). It stays private during development.
 
 ## Commands
 
