@@ -8,6 +8,7 @@ The official CLI spawns the compiled helper for each exported function call. Con
 
 ## Corrections to the supplied 0.1.0 archive
 
+- Removed the undocumented `AXFullScreen` attribute from the supplied archive. The public-only implementation conservatively excludes windows covering a display work area, including maximized windows. Exact fullscreen state is not available through a documented general AX attribute.
 - Replaced pointer-based next/previous selection with focused-window lookup after closing Raycast.
 - Kept display bounds and work areas in the same AppKit-derived logical coordinate system; exposed pixel dimensions and public display UUIDs separately.
 - Added explicit CoreGraphics imports for standalone macOS geometry compilation.

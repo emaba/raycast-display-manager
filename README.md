@@ -34,12 +34,13 @@ Applications can impose minimum sizes, refuse moves or resize asynchronously. A 
 
 ## Eligibility and limitations
 
-- Only on-screen standard, movable, non-minimized, non-fullscreen windows belonging to regular, visible apps are eligible. Raycast and system/background apps are excluded.
+- Only on-screen standard, movable, non-minimized windows that do not cover a display work area belonging to regular, visible apps are eligible. Raycast and system/background apps are excluded.
 - Matching between on-screen Core Graphics records and AX windows uses PID and bounds conservatively. Identical/near-identical frames in the same app are skipped when ambiguous. Multiple distinct windows in one app can be moved.
 - Counts cover on-screen records on source displays. Minimized, hidden and inactive-Space windows are outside that scope, rather than included in the skipped total. Uninspectable source records are skipped and reported.
 - Inactive Spaces are unsupported. No Space-switching/private WindowServer APIs are used. Identical geometry across Spaces can cause conservative skips. Public APIs do not provide a robust Space-membership guarantee; test this limitation on your configuration.
 - Stage Manager is unverified. Some off-stage windows may be omitted or exposed differently. Do not assume all windows in a Stage Manager group are covered.
 - Disconnecting a screen or changing work areas during a transfer stops further moves and produces a warning. Already moved windows remain where they were transferred.
+- Fullscreen detection uses a conservative public-geometry filter: windows covering a whole display work area are skipped. This also excludes maximized/fill-screen windows. The undocumented `AXFullScreen` attribute is deliberately not used. Exact fullscreen-state detection is not promised.
 - Fullscreen and minimized inclusion preferences are deliberately absent: reliable behavior has not been demonstrated.
 - Undo is not exposed. Cross-process identity and safe restoration have not been established with the chosen public APIs. See [ARCHITECTURE.md](ARCHITECTURE.md).
 

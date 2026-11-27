@@ -41,3 +41,11 @@ func clampedOrigin(_ point: CGPoint, size: CGSize, within area: CGRect) -> CGPoi
     CGPoint(x: max(area.minX, min(point.x, area.maxX - size.width)),
             y: max(area.minY, min(point.y, area.maxY - size.height)))
 }
+
+// No documented public AX fullscreen-state attribute exists. Conservatively skip
+// windows covering a work area; this also excludes maximized/tiled-to-fill windows.
+func coversWorkArea(_ frame: CGRect, _ area: CGRect, tolerance: CGFloat = 3) -> Bool {
+    guard validFrame(frame), validFrame(area) else { return false }
+    return frame.minX <= area.minX + tolerance && frame.minY <= area.minY + tolerance &&
+           frame.maxX >= area.maxX - tolerance && frame.maxY >= area.maxY - tolerance
+}

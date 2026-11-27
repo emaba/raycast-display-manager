@@ -178,7 +178,8 @@ private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
                   let (element, frame) = matches.first,
                   (attribute(element, kAXRoleAttribute) as? String) == kAXWindowRole,
                   (attribute(element, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
-                  !boolAttribute(element, kAXMinimizedAttribute), !boolAttribute(element, "AXFullScreen"),
+                  !boolAttribute(element, kAXMinimizedAttribute),
+                  !screens.contains(where: { coversWorkArea(frame, $0.workArea) }),
                   canSet(element, kAXPositionAttribute), let screen = owningDisplay(frame, screens) else {
                 result.skipped += 1
                 continue
@@ -273,7 +274,8 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
         }
         let element = window.element
         guard let current = frameOf(element), framesMatch(current, window.frame),
-              !boolAttribute(element, kAXMinimizedAttribute), !boolAttribute(element, "AXFullScreen") else {
+              !boolAttribute(element, kAXMinimizedAttribute),
+              !screens.contains(where: { coversWorkArea(current, $0.workArea) }) else {
             result.skipped += 1
             continue
         }

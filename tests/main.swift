@@ -48,3 +48,12 @@ for destination in [target, portrait, CGRect(x: -999.5, y: 25.5, width: 777.5, h
     }
 }
 print("PASS: 372 geometry preference/bounds combinations")
+
+precondition(coversWorkArea(CGRect(x: 0, y: 0, width: 1000, height: 800), CGRect(x: 0, y: 25, width: 1000, height: 725)))
+print("PASS: skip fullscreen geometry using public bounds")
+precondition(coversWorkArea(source, source))
+print("PASS: conservatively skip maximized geometry")
+precondition(!coversWorkArea(window, source))
+print("PASS: retain ordinary window geometry")
+precondition(!coversWorkArea(source, .zero))
+print("PASS: reject invalid work area in screen-filling check")

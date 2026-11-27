@@ -2,6 +2,7 @@
 
 ## 0.2.0 - 2026-11-27
 
+- Remove the undocumented fullscreen-state attribute; conservatively skip screen-filling geometry using public bounds.
 - Correct next/previous commands to use the focused window's display.
 - Add display UUIDs, session IDs, work areas and pixel dimensions.
 - Add relative-position and success-notification preferences.
