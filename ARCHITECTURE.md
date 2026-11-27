@@ -14,6 +14,8 @@ The official CLI spawns the compiled helper for each exported function call. Con
 - Added centering preference, success-notification preference and constrained-window count. Minimized/fullscreen inclusion remains unsupported.
 - Limited eligibility/skip accounting to the route's source displays and counted unmatched on-screen records.
 - Added delayed readback, verified best-effort rollback, geometry-change checks and cross-process exclusion for overlapping operations.
+- Set a process-wide AX messaging timeout; an application-element timeout alone does not cover its window elements.
+- Marked the legacy ApplicationServices import as pre-concurrency so its imported mutable C constants compile under Swift 6.
 - Validated numeric arguments before the native bridge, including its numeric range.
 - Updated Raycast dependencies, switched to the current flat ESLint config, generated npm/Swift lockfiles, expanded tests and added macOS ARM/Intel CI.
 - Replaced a fixed `/tmp` test executable with an isolated temporary directory and cleanup.

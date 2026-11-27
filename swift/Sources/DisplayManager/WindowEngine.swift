@@ -231,6 +231,8 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
     defer { flock(lock, LOCK_UN); close(lock) }
     let screens = displays()
     guard screens.count >= 2 else { throw EngineError(message: "Connect at least two displays in extended mode.") }
+    // Set the timeout for all AX objects in this short-lived helper process.
+    AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
     try requireAccessibility()
     var routes: [Int: Display] = [:]
     func screen(_ number: Int) throws -> Display {
