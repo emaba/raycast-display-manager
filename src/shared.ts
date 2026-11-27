@@ -19,6 +19,7 @@ interface MoveResult {
   failed: number;
   skipped: number;
   constrained: number;
+  skipReasons: Record<string, number>;
   details: string[];
 }
 
@@ -44,6 +45,9 @@ export async function runMove(
         environment.supportPath,
       ),
     );
+    console.info(
+      `Display Manager ${mode} (${source} -> ${destination}): ${result.moved} moved, ${result.failed} failed, ${result.skipped} skipped, ${result.constrained} geometry differences; skip reasons: ${JSON.stringify(result.skipReasons)}`,
+    );
     if (result.details.length) console.warn(result.details.join("\n"));
     if (
       preferences.showNotification ||
@@ -56,6 +60,9 @@ export async function runMove(
       );
     }
   } catch (error) {
+    console.error(
+      `Display Manager ${mode}: ${error instanceof Error ? error.message : String(error)}`,
+    );
     await showHUD(error instanceof Error ? error.message : String(error));
   }
 }

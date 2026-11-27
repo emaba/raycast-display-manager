@@ -6,18 +6,18 @@ Move groups of macOS windows between connected displays, keeping their relative 
 
 ## Commands
 
-| Command                              | Root Search arguments         | Behavior                                                                                                   |
-| ------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Move All Windows                     | From Display, To Display      | Move eligible on-screen windows between two numbered displays.                                             |
-| Move All Windows to Next Display     | None                          | Move windows from the focused window's display to the next display, wrapping around.                       |
-| Move All Windows to Previous Display | None                          | Same, in reverse order.                                                                                    |
-| Swap Displays                        | First Display, Second Display | Exchange two groups from one pre-move snapshot.                                                            |
-| Gather All Windows                   | To Display                    | Gather eligible on-screen windows from every other display.                                                |
-| List Displays                        | None                          | Show numbers, names, logical dimensions, pixel dimensions, coordinates, work areas, session IDs and UUIDs. |
+| Command                              | Root Search arguments         | Behavior                                                                                                              |
+| ------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Move All Windows                     | From Display, To Display      | Move eligible on-screen windows between two numbered displays.                                                        |
+| Move All Windows to Next Display     | None                          | Move windows from the focused window's display to the next display, wrapping around.                                  |
+| Move All Windows to Previous Display | None                          | Same, in reverse order.                                                                                               |
+| Swap Displays                        | First Display, Second Display | Exchange two groups from one pre-move snapshot.                                                                       |
+| Gather All Windows                   | To Display                    | Gather eligible on-screen windows from every other display.                                                           |
+| List Displays                        | None                          | Show numbers, names, logical dimensions, video-mode pixel dimensions, coordinates, work areas, session IDs and UUIDs. |
 
 Assign global hotkeys in Raycast Settings > Extensions. Commands with arguments use Raycast's native Root Search argument fields. Run List Displays first; enter positive display numbers such as `1` and `2`.
 
-Display 1 is the primary screen. Other displays are ordered left to right, then top to bottom, with the session display ID as a tie breaker. Numbers are deterministic for an unchanged configuration; reconnecting or rearranging screens can change them. Coordinates are logical points with the primary display's top-left as origin. Negative coordinates are valid. Mirroring may expose only one logical display, which cannot be used for transfers.
+Display 1 is the primary screen. Other displays are ordered left to right, then top to bottom, with the session display ID as a tie breaker. Numbers are deterministic for an unchanged configuration; reconnecting or rearranging screens can change them. Video-mode pixels describe the render buffer, which can exceed the physical panel resolution under scaling. Coordinates are logical points with the primary display's top-left as origin. Negative coordinates are valid. Mirroring may expose only one logical display, which cannot be used for transfers.
 
 Next/previous closes the Raycast window, waits briefly for the previous app to regain focus and reads its focused Accessibility window. It never falls back to the mouse pointer. If focus cannot be resolved, use the explicit source/destination command. No app activation or window-raise action is used by the native engine.
 
@@ -30,23 +30,23 @@ Next/previous closes the Raycast window, waits briefly for the previous app to r
 | Keep within display bounds | Enabled | Requests a size/position within the work area, accounting for Dock and menu bar.                 |
 | Show successful summaries  | Enabled | Shows counts in a HUD. Errors, skipped windows and warnings are always reported.                 |
 
-Applications can impose minimum sizes, refuse moves or resize asynchronously. A transfer counts as moved only when a subsequent AX read places the window predominantly on the destination. Geometry differing from the requested frame is counted as constrained. Oversized app-constrained windows keep their top-left corner accessible, but cannot always fit completely. Warnings appear in the extension's logs. Failed transfers trigger best-effort rollback using the original live Accessibility reference, and report whether restoration was verified. Transfers are sequential and not atomic. Concurrent commands are rejected while an operation holds the extension's file lock.
+Applications can impose minimum sizes, refuse moves or resize asynchronously. A transfer counts as moved only when both Accessibility and public WindowServer metadata place it predominantly on the destination. A size request is retried once after the display transition is verified, since an early request can be acknowledged without taking effect. Geometry differing from the requested frame is counted as constrained; that label records a difference rather than proving the application caused it. Oversized app-constrained windows keep their top-left corner accessible, but cannot always fit completely. Warnings appear in the extension's logs. Failed transfers trigger best-effort rollback using the original live Accessibility reference, and report whether restoration was verified. Transfers are sequential and not atomic. Concurrent commands are rejected while an operation holds the extension's file lock.
 
 ## Eligibility and limitations
 
-- Only on-screen standard, movable, non-minimized windows that do not cover a display work area belonging to regular, visible apps are eligible. Raycast and system/background apps are excluded.
+- Only on-screen standard, movable, non-minimized windows belonging to regular, visible apps are eligible. Raycast and system/background apps are excluded.
 - Matching between on-screen Core Graphics records and AX windows uses PID and bounds conservatively. Identical/near-identical frames in the same app are skipped when ambiguous. Multiple distinct windows in one app can be moved.
 - Counts cover on-screen records on source displays. Minimized, hidden and inactive-Space windows are outside that scope, rather than included in the skipped total. Uninspectable source records are skipped and reported.
 - Inactive Spaces are unsupported. No Space-switching/private WindowServer APIs are used. Identical geometry across Spaces can cause conservative skips. Public APIs do not provide a robust Space-membership guarantee; test this limitation on your configuration.
 - Stage Manager is unverified. Some off-stage windows may be omitted or exposed differently. Do not assume all windows in a Stage Manager group are covered.
 - Disconnecting a screen or changing work areas during a transfer stops further moves and produces a warning. Already moved windows remain where they were transferred.
-- Fullscreen detection uses a conservative public-geometry filter: windows covering a whole display work area are skipped. This also excludes maximized/fill-screen windows. The undocumented `AXFullScreen` attribute is deliberately not used. Exact fullscreen-state detection is not promised.
+- Ordinary maximized windows remain eligible, including when Dock/menu auto-hide makes the work area equal the display bounds. Only geometry matching full display bounds while differing from the work area is treated as likely native fullscreen. This public-geometry heuristic cannot identify fullscreen state exactly; a manually sized borderless window can be indistinguishable, and auto-hidden system UI can make fullscreen detection unavailable. The undocumented `AXFullScreen` attribute is not used.
 - Fullscreen and minimized inclusion preferences are deliberately absent: reliable behavior has not been demonstrated.
 - Undo is not exposed. Cross-process identity and safe restoration have not been established with the chosen public APIs. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Privacy and permissions
 
-Window moves require macOS Accessibility permission. On the first attempt, review the requesting application in System Settings > Privacy & Security > Accessibility, enable it and retry. Helper permission attribution still needs validation inside Raycast; do not assume permission granted to a terminal also covers Raycast. List Displays does not require Accessibility.
+Window moves require macOS Accessibility permission. On the first attempt, review the requesting application in System Settings > Privacy & Security > Accessibility (called Device Control and Data Access on macOS 27), enable it and retry. Helper permission attribution still needs validation inside Raycast; do not assume permission granted to a terminal also covers Raycast. List Displays does not require Accessibility.
 
 No screen images, window titles, document content, credentials, telemetry, networking or cloud service are used by this extension's runtime code. Screen Recording is not requested; confirm that window bounds metadata is sufficient on the tested macOS version. The operation lock is the only persistent native runtime file. No external window manager, Homebrew installation or background service is required.
 
@@ -68,6 +68,10 @@ npm run dev
 ```
 
 `npm run dev` registers the extension for development in Raycast. Alternatively use Raycast's Import Extension command and select this folder. `swift:../swift` imports trigger the official CLI's native compilation and generated interfaces. Do not add `@main` or `main.swift` to the Swift executable target; those belong to the bridge generator. Keep both `package-lock.json` and `swift/Package.resolved` committed.
+
+In development builds, List Displays performs a read-only eligibility inspection and offers Inspect Window Eligibility in its Actions menu. Reports contain application names and numeric bounds, never window titles or contents. Local logs also retain operation counts, skip reasons and geometry differences for diagnosis.
+
+The bridge version pinned here omits Swift input dependencies from its TypeScript generator build command, which can leave generated interfaces stale after changing exported functions. The prebuild/predev hooks invalidate only the generated interfaces while retaining compiled dependencies. After changing exported Swift signatures during a running watch session, restart `npm run dev`, or run `npm run refresh:swift` before the next rebuild.
 
 The GitHub Actions workflow builds and checks both macOS ARM and Intel runners. CI cannot prove desktop Accessibility behavior, inactive Spaces behavior, or a Free subscription's runtime behavior.
 

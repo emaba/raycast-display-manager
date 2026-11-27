@@ -38,12 +38,15 @@ private struct DisplayInfo: Encodable {
 }
 
 private struct VisibleWindow {
+    let id: CGWindowID
     let pid: pid_t
     let frame: CGRect
 }
 
 private struct Candidate {
     let element: AXUIElement
+    let windowID: CGWindowID
+    let pid: pid_t
     let frame: CGRect
     let display: Display
     let app: String
@@ -54,7 +57,13 @@ private struct MoveResult: Encodable {
     var failed = 0
     var skipped = 0
     var constrained = 0
+    var skipReasons: [String: Int] = [:]
     var details: [String] = []
+
+    mutating func skip(_ reason: String, count: Int = 1) {
+        skipped += count
+        skipReasons[reason, default: 0] += count
+    }
 }
 
 private struct EngineError: LocalizedError {
@@ -83,10 +92,11 @@ private struct EngineError: LocalizedError {
         let work = CGRect(x: visible.minX, y: flipY - visible.maxY, width: visible.width, height: visible.height)
         let frame = screen.frame
         let bounds = CGRect(x: frame.minX, y: flipY - frame.maxY, width: frame.width, height: frame.height)
+        let mode = CGDisplayCopyDisplayMode(id)
         let uuid = CGDisplayCreateUUIDFromDisplayID(id).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String } ?? ""
         return Display(number: index + 1, id: id, uuid: uuid, name: screen.localizedName, bounds: bounds,
                        workArea: work, primary: id == primaryID,
-                       pixelWidth: CGDisplayPixelsWide(id), pixelHeight: CGDisplayPixelsHigh(id))
+                       pixelWidth: mode?.pixelWidth ?? CGDisplayPixelsWide(id), pixelHeight: mode?.pixelHeight ?? CGDisplayPixelsHigh(id))
     }
 }
 
@@ -132,17 +142,35 @@ private func setSize(_ element: AXUIElement, _ size: CGSize) -> Bool {
     return AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, ax) == .success
 }
 
+private func describeFrame(_ frame: CGRect?) -> String {
+    guard let frame else { return "unavailable" }
+    return "[x=\(frame.minX), y=\(frame.minY), w=\(frame.width), h=\(frame.height)]"
+}
+
 private func visibleWindows() throws -> [VisibleWindow] {
     guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
         throw EngineError(message: "Unable to enumerate on-screen windows.")
     }
     return rows.compactMap { row in
         guard (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+              let id = row[kCGWindowNumber as String] as? NSNumber,
               let pid = row[kCGWindowOwnerPID as String] as? NSNumber,
               let dictionary = row[kCGWindowBounds as String] as? [String: Any],
               let frame = CGRect(dictionaryRepresentation: dictionary as CFDictionary), validFrame(frame) else { return nil }
-        return VisibleWindow(pid: pid.int32Value, frame: frame)
+        return VisibleWindow(id: id.uint32Value, pid: pid.int32Value, frame: frame)
     }
+}
+
+private func visualFrame(windowID: CGWindowID, pid: pid_t) -> CGRect? {
+    guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]],
+          let row = rows.first(where: {
+              ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == windowID &&
+              ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+          }),
+          (row[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue == true,
+          let dictionary = row[kCGWindowBounds as String] as? [String: Any],
+          let frame = CGRect(dictionaryRepresentation: dictionary as CFDictionary), validFrame(frame) else { return nil }
+    return frame
 }
 
 private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
@@ -151,7 +179,7 @@ private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
     return screen
 }
 
-@MainActor private func candidates(_ screens: [Display], sources: Set<Int>, result: inout MoveResult) throws -> [Candidate] {
+@MainActor private func candidates(_ screens: [Display], sources: Set<Int>, diagnostics: Bool = false, result: inout MoveResult) throws -> [Candidate] {
     let visible = try visibleWindows()
     var found: [Candidate] = []
     for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isHidden {
@@ -160,10 +188,12 @@ private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
         let inScope = matching.filter { sources.contains(owningDisplay($0.frame, screens)?.number ?? 0) }
         if inScope.isEmpty { continue }
         let application = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(application, 0.25)
-        guard let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] else {
-            result.skipped += inScope.count
-            result.details.append("Could not inspect \(app.localizedName ?? "application").")
+        AXUIElementSetMessagingTimeout(application, 0.75)
+        var windowValue: CFTypeRef?
+        let windowStatus = AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &windowValue)
+        guard windowStatus == .success, let windows = windowValue as? [AXUIElement] else {
+            result.skip("uninspectableApp", count: inScope.count)
+            result.details.append("Could not inspect \(app.localizedName ?? "application"); AXWindows status=\(windowStatus.rawValue).")
             continue
         }
         // Same-process CG/AX frame matching limits the operation to on-screen windows.
@@ -174,17 +204,42 @@ private func owningDisplay(_ frame: CGRect, _ screens: [Display]) -> Display? {
         }
         for visibleWindow in inScope {
             let matches = snapshots.filter { framesMatch($0.1, visibleWindow.frame) }
-            guard matches.count == 1, matching.filter({ framesMatch($0.frame, visibleWindow.frame) }).count == 1,
-                  let (element, frame) = matches.first,
-                  (attribute(element, kAXRoleAttribute) as? String) == kAXWindowRole,
-                  (attribute(element, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
-                  !boolAttribute(element, kAXMinimizedAttribute),
-                  !screens.contains(where: { coversWorkArea(frame, $0.workArea) }),
-                  canSet(element, kAXPositionAttribute), let screen = owningDisplay(frame, screens) else {
-                result.skipped += 1
+            guard matches.count == 1, let (element, frame) = matches.first else {
+                result.skip(matches.isEmpty ? "noAccessibilityMatch" : "ambiguousAccessibilityMatch")
+                if diagnostics {
+                    func distance(_ frame: CGRect) -> CGFloat {
+                        abs(frame.minX - visibleWindow.frame.minX) + abs(frame.minY - visibleWindow.frame.minY) +
+                        abs(frame.width - visibleWindow.frame.width) + abs(frame.height - visibleWindow.frame.height)
+                    }
+                    let nearest = snapshots.min { distance($0.1) < distance($1.1) }?.1
+                    result.details.append("\(app.localizedName ?? "Application"): AX matches=\(matches.count), AX windows=\(snapshots.count); visible \(describeFrame(visibleWindow.frame)); nearest AX \(describeFrame(nearest)).")
+                }
                 continue
             }
-            found.append(Candidate(element: element, frame: frame, display: screen, app: app.localizedName ?? "Application"))
+            guard matching.filter({ framesMatch($0.frame, visibleWindow.frame) }).count == 1 else {
+                result.skip("ambiguousVisibleMatch")
+                continue
+            }
+            guard (attribute(element, kAXRoleAttribute) as? String) == kAXWindowRole,
+                  (attribute(element, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole else {
+                result.skip("nonstandardWindow")
+                continue
+            }
+            guard !boolAttribute(element, kAXMinimizedAttribute) else {
+                result.skip("minimizedWindow")
+                continue
+            }
+            guard !screens.contains(where: { isLikelyNativeFullscreen(frame, bounds: $0.bounds, workArea: $0.workArea) }) else {
+                result.skip("likelyNativeFullscreen")
+                result.details.append("\(app.localizedName ?? "Application"): likely-fullscreen geometry exclusion \(describeFrame(frame)).")
+                continue
+            }
+            guard canSet(element, kAXPositionAttribute), let screen = owningDisplay(frame, screens) else {
+                result.skip("notMovable")
+                continue
+            }
+            found.append(Candidate(element: element, windowID: visibleWindow.id, pid: app.processIdentifier,
+                                   frame: frame, display: screen, app: app.localizedName ?? "Application"))
         }
     }
     return found
@@ -224,6 +279,25 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
         throw EngineError(message: "Another window operation is running. Retry after it finishes.")
     }
     return fd
+}
+
+@MainActor private func observeTransfer(_ window: Candidate, target: Display, screens: [Display],
+                                         desired: CGRect) async throws -> (ax: CGRect?, visual: CGRect?) {
+    var actual: CGRect?
+    var visual: CGRect?
+    var previousVisual: CGRect?
+    for _ in 0..<15 {
+        try await Task.sleep(for: .milliseconds(40))
+        actual = frameOf(window.element)
+        visual = visualFrame(windowID: window.windowID, pid: window.pid)
+        if let actual, let visual {
+            if framesMatch(actual, desired, tolerance: 2), framesMatch(visual, desired, tolerance: 2) { break }
+            if let previousVisual, framesMatch(previousVisual, visual, tolerance: 1),
+               framesMatch(actual, visual), owningDisplay(visual, screens)?.id == target.id { break }
+        }
+        previousVisual = visual
+    }
+    return (actual, visual)
 }
 
 @MainActor private func runMove(mode: String, source: Int, destination: Int, relativePosition: Bool,
@@ -268,15 +342,15 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
         let currentScreens = displays()
         guard currentScreens.count == screens.count,
               zip(currentScreens, screens).allSatisfy({ $0.id == $1.id && $0.bounds == $1.bounds && $0.workArea == $1.workArea }) else {
-            result.skipped += snapshot.count - index
+            result.skip("displayConfigurationChanged", count: snapshot.count - index)
             result.details.append("Display configuration changed; remaining windows were skipped. Run List Displays before retrying.")
             break
         }
         let element = window.element
         guard let current = frameOf(element), framesMatch(current, window.frame),
               !boolAttribute(element, kAXMinimizedAttribute),
-              !screens.contains(where: { coversWorkArea(current, $0.workArea) }) else {
-            result.skipped += 1
+              !screens.contains(where: { isLikelyNativeFullscreen(current, bounds: $0.bounds, workArea: $0.workArea) }) else {
+            result.skip("windowChanged")
             continue
         }
         let desired = mappedFrame(window.frame, from: window.display.workArea, to: target.workArea,
@@ -291,17 +365,32 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
         } else {
             _ = setPosition(element, desired.origin)
         }
-        var actual: CGRect?
-        for _ in 0..<5 {
-            try await Task.sleep(for: .milliseconds(40))
-            actual = frameOf(element)
-            if let frame = actual, framesMatch(frame, desired, tolerance: 2) { break }
+        var observation = try await observeTransfer(window, target: target, screens: screens, desired: desired)
+        var resizeRetried = false
+        var retryAccepted = false
+        if resizable, let actual = observation.ax, let visual = observation.visual,
+           owningDisplay(actual, screens)?.id == target.id, owningDisplay(visual, screens)?.id == target.id,
+           abs(actual.width - desired.width) > 2 || abs(actual.height - desired.height) > 2 ||
+           abs(visual.width - desired.width) > 2 || abs(visual.height - desired.height) > 2 {
+            // A size request made before the display transition settles can be
+            // acknowledged without taking effect. Retry once on the verified display.
+            resizeRetried = true
+            retryAccepted = setSize(element, desired.size)
+            try await Task.sleep(for: .milliseconds(80))
+            let position = keepInside ? clampedOrigin(desired.origin, size: frameOf(element)?.size ?? desired.size, within: target.workArea) : desired.origin
+            _ = setPosition(element, position)
+            observation = try await observeTransfer(window, target: target, screens: screens, desired: desired)
         }
-        if let actual, owningDisplay(actual, screens)?.id == target.id {
+        let actual = observation.ax
+        let visual = observation.visual
+        // AX readback alone can disagree with WindowServer after a transfer.
+        // The public CG window ID is used only inside this operation, not for Undo.
+        if let actual, let visual, owningDisplay(actual, screens)?.id == target.id,
+           owningDisplay(visual, screens)?.id == target.id {
             result.moved += 1
-            if !positionAccepted || !sizeAccepted || !framesMatch(actual, desired, tolerance: 2) {
+            if !framesMatch(actual, desired, tolerance: 2) || !framesMatch(visual, desired, tolerance: 2) {
                 result.constrained += 1
-                result.details.append("\(window.app): transferred with application constraints; position or size differs.")
+                result.details.append("\(window.app): transferred \(window.display.number)->\(target.number); before \(describeFrame(window.frame)); requested \(describeFrame(desired)); AX \(describeFrame(actual)); WindowServer \(describeFrame(visual)); initial position accepted=\(positionAccepted), size accepted=\(sizeAccepted), resizable=\(resizable), resize retried=\(resizeRetried), retry accepted=\(retryAccepted).")
             }
         } else {
             // Roll back using the same live AX reference, never a title/geometry lookup.
@@ -309,9 +398,10 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
             if resizable { _ = setSize(element, window.frame.size) }
             _ = setPosition(element, window.frame.origin)
             try await Task.sleep(for: .milliseconds(80))
-            let restored = frameOf(element).map { framesMatch($0, window.frame) } ?? false
+            let restored = frameOf(element).map { framesMatch($0, window.frame) } == true &&
+                visualFrame(windowID: window.windowID, pid: window.pid).map { framesMatch($0, window.frame) } == true
             result.failed += 1
-            result.details.append("\(window.app): transfer failed; \(restored ? "original geometry restored" : "rollback could not be verified").")
+            result.details.append("\(window.app): transfer \(window.display.number)->\(target.number) failed; before \(describeFrame(window.frame)); requested \(describeFrame(desired)); AX before rollback \(describeFrame(actual)); WindowServer before rollback \(describeFrame(visual)); initial position accepted=\(positionAccepted), size accepted=\(sizeAccepted); \(restored ? "original geometry restored" : "rollback could not be verified").")
         }
     }
     return String(decoding: try JSONEncoder().encode(result), as: UTF8.self)
@@ -325,7 +415,43 @@ private func operationLock(_ supportPath: String) throws -> Int32 {
     return String(decoding: try JSONEncoder().encode(info), as: UTF8.self)
 }
 
+private struct InspectionWindow: Encodable {
+    let app: String
+    let frame: CGRect
+}
+
+private struct InspectionDisplay: Encodable {
+    let display: Int
+    let bounds: CGRect
+    let workArea: CGRect
+    let eligible: [InspectionWindow]
+    let skipped: Int
+    let skipReasons: [String: Int]
+    let details: [String]
+}
+
+@MainActor private func inspectionJSON() throws -> String {
+    guard AXIsProcessTrusted() else {
+        throw EngineError(message: "Accessibility access is unavailable. This read-only inspection does not request new permissions.")
+    }
+    AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+    let screens = displays()
+    var reports: [InspectionDisplay] = []
+    for screen in screens {
+        var result = MoveResult()
+        let eligible = try candidates(screens, sources: [screen.number], diagnostics: true, result: &result)
+        reports.append(InspectionDisplay(display: screen.number, bounds: screen.bounds, workArea: screen.workArea,
+            eligible: eligible.map { InspectionWindow(app: $0.app, frame: $0.frame) }, skipped: result.skipped,
+            skipReasons: result.skipReasons, details: result.details))
+    }
+    return String(decoding: try JSONEncoder().encode(reports), as: UTF8.self)
+}
+
 #if !ENGINE_TEST
+@raycast func inspectWindowEligibility() async throws -> String {
+    try await MainActor.run { try inspectionJSON() }
+}
+
 @raycast func listDisplays() async throws -> String {
     try await MainActor.run { try displayJSON() }
 }

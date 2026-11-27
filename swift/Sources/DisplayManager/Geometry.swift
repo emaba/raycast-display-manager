@@ -42,10 +42,11 @@ func clampedOrigin(_ point: CGPoint, size: CGSize, within area: CGRect) -> CGPoi
             y: max(area.minY, min(point.y, area.maxY - size.height)))
 }
 
-// No documented public AX fullscreen-state attribute exists. Conservatively skip
-// windows covering a work area; this also excludes maximized/tiled-to-fill windows.
-func coversWorkArea(_ frame: CGRect, _ area: CGRect, tolerance: CGFloat = 3) -> Bool {
-    guard validFrame(frame), validFrame(area) else { return false }
-    return frame.minX <= area.minX + tolerance && frame.minY <= area.minY + tolerance &&
-           frame.maxX >= area.maxX - tolerance && frame.maxY >= area.maxY - tolerance
+// Public geometry cannot identify fullscreen state exactly. Ordinary maximized
+// windows match the work area and remain eligible, including with auto-hidden UI.
+func isLikelyNativeFullscreen(_ frame: CGRect, bounds: CGRect, workArea: CGRect,
+                              tolerance: CGFloat = 2) -> Bool {
+    guard validFrame(frame), validFrame(bounds), validFrame(workArea) else { return false }
+    return framesMatch(frame, bounds, tolerance: tolerance) &&
+           !framesMatch(frame, workArea, tolerance: tolerance)
 }

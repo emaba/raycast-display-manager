@@ -8,13 +8,16 @@ The official CLI spawns the compiled helper for each exported function call. Con
 
 ## Corrections to the supplied 0.1.0 archive
 
-- Removed the undocumented `AXFullScreen` attribute from the supplied archive. The public-only implementation conservatively excludes windows covering a display work area, including maximized windows. Exact fullscreen state is not available through a documented general AX attribute.
+- Removed the undocumented `AXFullScreen` attribute from the supplied archive. Ordinary maximized windows remain eligible. A narrow full-display-versus-work-area geometry heuristic handles distinguishable native-fullscreen-like frames; exact fullscreen state is not available through a documented general AX attribute.
 - Replaced pointer-based next/previous selection with focused-window lookup after closing Raycast.
 - Kept display bounds and work areas in the same AppKit-derived logical coordinate system; exposed pixel dimensions and public display UUIDs separately.
 - Added explicit CoreGraphics imports for standalone macOS geometry compilation.
 - Added centering preference, success-notification preference and constrained-window count. Minimized/fullscreen inclusion remains unsupported.
 - Limited eligibility/skip accounting to the route's source displays and counted unmatched on-screen records.
-- Added delayed readback, verified best-effort rollback, geometry-change checks and cross-process exclusion for overlapping operations.
+- Added delayed readback against both AX and public WindowServer window records, verified best-effort rollback, geometry-change checks and cross-process exclusion for overlapping operations. Public CG window IDs are retained only for an individual operation, after an unambiguous initial AX/CG association.
+- Retry an acknowledged but ineffective size request once after the display transition settles.
+- Add read-only development eligibility reports, aggregate local operation logs and precise skip reasons without window titles or contents.
+- Invalidate generated bridge interfaces before build/development startup to address the pinned official generator’s missing inputFiles dependency declarations.
 - Set a process-wide AX messaging timeout; an application-element timeout alone does not cover its window elements.
 - Marked the legacy ApplicationServices import as pre-concurrency so its imported mutable C constants compile under Swift 6.
 - Validated numeric arguments before the native bridge, including its numeric range.
@@ -48,3 +51,9 @@ On 2026-11-27 the full directory tree of `raycast/extensions/extensions` had no 
 - https://github.com/raycast/extensions
 - https://developer.apple.com/documentation/applicationservices/axuielement
 - https://developer.apple.com/documentation/applicationservices/kaxidentifierattribute
+
+## Live findings and remaining limits
+
+The actual desktop exposed both ordinary maximized windows and AX/WindowServer coordinate disagreements. A maximized cmux window was transferred from display 2 to 1 and verified by both APIs. Its first size request was accepted without changing its size; this motivated the bounded post-transition retry, which remains a separate runtime verification gate.
+
+Read-only inspection also found five records whose AX and WindowServer coordinates disagreed and two identical Firefox geometries with multiple AX matches. These are intentionally excluded while identity/visibility is uncertain. The report does not establish whether inactive Spaces, app behavior or WindowServer state caused each disagreement. Do not force a match based on a window title or assume all on-screen metadata maps cleanly to AX.
