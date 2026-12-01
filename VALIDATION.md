@@ -4,6 +4,8 @@
 
 The canonical public repository is https://github.com/emaba/raycast-display-manager. Six commands are implemented, with Undo deferred. The correction at `fcf8cac` passed the desktop checks described below and stock CI on ARM and Intel. After reviewing the final evidence and limitations, the owner authorized stable local installation, public repository visibility and Store submission on December 1, 2026. Store approval remains external to this project.
 
+Store submission https://github.com/raycast/extensions/pull/34260 is open under `emaba`, targeting `raycast/extensions:main`. Its 32 files are confined to `extensions/display-manager/`; the icon is its only image. No desktop screenshot or personal window content was included. The owner explicitly declined screenshots containing personal information; no such imagery may be added to this submission. Store availability awaits Raycast review and approval.
+
 The owner reported a Comet window remaining on the built-in display and an unexpectedly wide, short frame. A temporary controlled single-window test validated a manually prepared, maximized source window before any mutation, then recorded numeric AX/WindowServer geometry throughout the transfer and afterward. An invalid starting frame aborted the transfer test. The regression passed and the temporary probe was removed from the shipped source/UI. Earlier automatic fixture-restoration attempts are diagnostic observations, not successful transfer tests.
 
 ## December 1 findings

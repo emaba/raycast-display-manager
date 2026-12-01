@@ -2,7 +2,7 @@
 
 Move groups of macOS windows between connected displays, keeping their relative positions and sizes. Uses public AppKit, Accessibility and Core Graphics APIs through [Raycast's official Swift bridge](https://github.com/raycast/extensions-swift-tools).
 
-Move, swap and gather eligible windows using six commands. Maximized windows fill the destination work area; ordinary windows preserve the selected position/size policy and can shrink to fit. See [VALIDATION.md](VALIDATION.md) for verified results and [TESTING.md](TESTING.md) for the broader acceptance matrix. The canonical public source is [emaba/raycast-display-manager](https://github.com/emaba/raycast-display-manager). Store availability is subject to Raycast review.
+Move, swap and gather eligible windows using six commands. Maximized windows fill the destination work area; ordinary windows preserve the selected position/size policy and can shrink to fit. See [VALIDATION.md](VALIDATION.md) for verified results and [TESTING.md](TESTING.md) for the broader acceptance matrix. The canonical public source is [emaba/raycast-display-manager](https://github.com/emaba/raycast-display-manager). [Store submission #34260](https://github.com/raycast/extensions/pull/34260) is awaiting Raycast review.
 
 ## Commands
 
