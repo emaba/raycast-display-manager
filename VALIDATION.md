@@ -2,9 +2,9 @@
 
 ## Current status
 
-The canonical repository is https://github.com/emaba/raycast-display-manager. It remains private; no Store submission or public release has been made. Six commands are implemented, with Undo deferred. This working revision is still being validated and must not be described as ready to ship.
+The canonical repository is https://github.com/emaba/raycast-display-manager. It remains private; no Store submission or public release has been made. Six commands are implemented, with Undo deferred. The correction at `fcf8cac` passed the desktop checks described below and stock CI on ARM and Intel. Owner review and the remaining release gates are still required before shipping.
 
-The owner reported a Comet window remaining on the built-in display and an unexpectedly wide, short frame. A controlled single-window test is now available in development List Displays. It validates a manually prepared, maximized source window before any mutation, then records numeric AX/WindowServer geometry throughout the transfer and afterward. An invalid starting frame aborts the transfer test. Earlier automatic fixture-restoration attempts are diagnostic observations, not successful transfer tests.
+The owner reported a Comet window remaining on the built-in display and an unexpectedly wide, short frame. A temporary controlled single-window test validated a manually prepared, maximized source window before any mutation, then recorded numeric AX/WindowServer geometry throughout the transfer and afterward. An invalid starting frame aborted the transfer test. The regression passed and the temporary probe was removed from the shipped source/UI. Earlier automatic fixture-restoration attempts are diagnostic observations, not successful transfer tests.
 
 ## December 1 findings
 
@@ -86,10 +86,11 @@ Initial same-process CG/AX matching remains conservative. Earlier current-deskto
 ## Automated and build evidence
 
 - Current tests: two argument cases; 23 focused geometry assertions plus 372 preference/bounds combinations; 21 transfer scenarios, including independent centering, minimum sizes, containment refusal, delayed visible readback, rollback, closed/minimized windows, display changes, shared polling, capped app concurrency and animation cancellation.
-- Swift 6 native compilation and bridge-generated TypeScript checks have passed during development. Full official SwiftPM release builds with the real macros/generated entry point also passed; later edits require their own final checks.
-- Historical commit `02c0afb`: stock Raycast build, lint, type checking, tests and artifact upload passed on ARM and Intel: https://github.com/emaba/raycast-display-manager/actions/runs/46058266566. This does not certify the current uncommitted revision.
+- The final correction at `fcf8cac` passed local tests, lint, bridge-generated TypeScript checks and an official SwiftPM release build with the real macros/generated entry point.
+- Stock CI at `fcf8cac81156b2d3d46bbeaf8dc8ff1642cb4ee9` passed on both `macos-26` (ARM) and `macos-26-intel`: lint, tests, distribution build, type checking and artifact upload. Run: https://github.com/emaba/raycast-display-manager/actions/runs/46753957826. These checks verify compilation and the automated scenarios; they do not establish physical Intel desktop behavior.
+- Historical commit `02c0afb`: stock Raycast build, lint, type checking, tests and artifact upload passed on ARM and Intel: https://github.com/emaba/raycast-display-manager/actions/runs/46058266566. This does not certify the latest correction.
 - The headless task process returns no interactive NSScreen entries and lacks desktop AX trust. Actual desktop proof must come from the Raycast session.
 
 ## Remaining gates
 
-Run stock CI at the reviewed commit and retain the desktop evidence above. The test app is closed, Moom is restored, and no application windows were detected on the built-in screen at the final inspection. Raycast Free, physical Intel runtime, Stage Manager, inactive Spaces, permission attribution/first-use behavior, three-display wrapping and the wider monitor/app matrix remain unverified. Owner review remains required before public or Store publication.
+Stock CI is complete at the reviewed source commit. The test app is closed, Moom is restored, and no application windows were detected on the built-in screen at the final inspection. Raycast Free, physical Intel runtime, Stage Manager, inactive Spaces, permission attribution/first-use behavior, three-display wrapping and the wider monitor/app matrix remain unverified. Owner review remains required before public or Store publication; installation of the stable local build and Store metadata/screenshots are separate release steps.
