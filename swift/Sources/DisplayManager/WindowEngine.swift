@@ -231,7 +231,7 @@ private func hitWindow(_ window: VisibleWindow, in visible: [VisibleWindow], scr
         }
         for visibleWindow in inScope {
             let matches = snapshots.filter { framesMatch($0.1, visibleWindow.frame) }
-            let unique = matches.count == 1 && matching.filter({ framesMatch($0.frame, visibleWindow.frame) }).count == 1
+            let unique = matches.count == 1 && matching.filter({ framesMatch($0.frame, matches[0].1) }).count == 1
             let hit = unique || matches.isEmpty ? nil : hitWindow(visibleWindow, in: visible, screens: screens,
                                                                    allowed: matches.map { $0.0 })
             guard let element = unique ? matches.first?.0 : hit?.element else {
@@ -276,6 +276,11 @@ private func hitWindow(_ window: VisibleWindow, in visible: [VisibleWindow], scr
             }
             guard canSet(element, kAXPositionAttribute), let screen = owningDisplay(frame, screens) else {
                 result.skip("notMovable")
+                continue
+            }
+            guard !found.contains(where: { CFEqual($0.element, element) }) else {
+                if let onDeferred { onDeferred(visibleWindow.id, "ambiguousAccessibilityMatch") }
+                else { result.skip("ambiguousAccessibilityMatch") }
                 continue
             }
             found.append(Candidate(element: element, windowID: visibleWindow.id, pid: app.processIdentifier,
