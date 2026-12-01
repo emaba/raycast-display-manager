@@ -1,5 +1,7 @@
 # Review of the transfer correction
 
+This historical assessment was incomplete: the Store review subsequently identified a stale pre-write snapshot for queued windows. See [REVIEW_FIXES.md](REVIEW_FIXES.md) for the reproduced defect, corrections and updated assessment.
+
 ## Assessment
 
 | Dimension        | Rating                             | Evidence and limits                                                                                                                                                                                        |

@@ -22,7 +22,7 @@ The placement first requests the intended frame. Shrink, move, destination resiz
 
 The operation polls windows together and permits up to four apps to answer concurrently. Each app's references remain serialized. The immutable AX reference wrapper is explicitly Sendable only under that dispatch rule; a concurrency test checks the rule and concurrency cap. There is no unbounded task creation, retry loop or per-window fixed sleep.
 
-A lightweight display/work-area comparison stops pending operations after topology changes. One WindowServer snapshot serves each polling pass; expensive display names, UUIDs and mode data are not refreshed per window. Timing logs distinguish discovery, transfer and aggregate per-app API waits.
+A lightweight display/work-area comparison stops pending operations after topology changes. Settling observations share one WindowServer snapshot per polling pass. Each first write takes fresh bounds after queueing; an AX hit validation is followed by another bounds read. Topology is checked before and after each window observation so slow earlier app replies cannot leave later windows relying on stale pre-write checks. Expensive display names, UUIDs and mode data are not refreshed per window. Timing logs distinguish discovery, transfer and aggregate per-app API waits.
 
 ## Geometry and external managers
 

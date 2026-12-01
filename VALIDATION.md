@@ -1,5 +1,9 @@
 # Validation report — development preview
 
+## December 2 Store review follow-up
+
+The ten findings in PR #34260 were checked against the source and current repository rules. See [REVIEW_FIXES.md](REVIEW_FIXES.md). A new queued-window regression fails against the submitted session and passes after fresh pre-write bounds/topology checks. All nine Node tests (arguments, display parsing, four view-state cases and Store export), 24 transfer scenarios and the existing geometry suite pass. The modified Swift helper compiled locally with the official bridge; lint and TypeScript checks also pass. This new revision has not been installed or tested on the owner's desktop; the desktop evidence below belongs to the preceding revision. Its own stock ARM/Intel CI is still required.
+
 ## Current status
 
 The canonical public repository is https://github.com/emaba/raycast-display-manager. Six commands are implemented, with Undo deferred. The correction at `fcf8cac` passed the desktop checks described below and stock CI on ARM and Intel. After reviewing the final evidence and limitations, the owner authorized stable local installation, public repository visibility and Store submission on December 1, 2026. Store approval remains external to this project.

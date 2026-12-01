@@ -23,7 +23,14 @@ import CoreGraphics
     var pending: [UInt32: (TimeInterval, CGRect)] = [:]
     var acceptedSize: (UInt32, CGSize, CGRect) -> CGSize = { _, size, _ in size }
     var writes: [(UInt32, String)] = []
+    var cachePassObservations = false
+    var passFrames: [UInt32: CGRect] = [:]
+    var afterWrite: ((UInt32) -> Void)?
+    var beforeObservation: ((UInt32) -> Void)?
 
+    func refreshObservations() {
+        if cachePassObservations { passFrames = visible }
+    }
     func configurationIsCurrent() -> Bool { current }
     private func waitForReply(_ id: UInt32) async {
         guard queryDelay else { return }
@@ -33,14 +40,15 @@ import CoreGraphics
         try? await Task.sleep(for: .milliseconds(2))
         activeGroups.remove(group)
     }
-    func observe(_ id: UInt32) async -> WindowObservation? {
+    func observe(_ id: UInt32, beforeFirstWrite: Bool) async -> WindowObservation? {
+        beforeObservation?(id)
         time += observationCost
         if let (due, frame) = pending[id], time >= due {
             visible[id] = frame
             pending[id] = nil
         }
         guard frames[id] != nil else { return nil }
-        return WindowObservation(visible: visible[id], minimized: minimized.contains(id), associationVerified: associationVerified)
+        return WindowObservation(visible: cachePassObservations && !beforeFirstWrite ? passFrames[id] : visible[id], minimized: minimized.contains(id), associationVerified: associationVerified)
     }
     func publish(_ id: UInt32) {
         guard !freezeVisible, let frame = frames[id] else { return }
@@ -59,6 +67,7 @@ import CoreGraphics
         frame.origin = positionTransform(point)
         frames[id] = frame
         publish(id)
+        afterWrite?(id)
         return true
     }
     func resize(_ id: UInt32, _ size: CGSize) async -> Bool {
@@ -72,6 +81,7 @@ import CoreGraphics
         frame.size = acceptedSize(id, size, frame)
         frames[id] = frame
         publish(id)
+        afterWrite?(id)
         return true
     }
 }
@@ -207,6 +217,32 @@ import CoreGraphics
         }[0]
         precondition(hotplugResult.reason == "displayConfigurationChanged" && hotplug.writes.count == writesBeforeChange)
         pass("display change stops further writes")
+
+        let queuedChange = FakeDesktop()
+        queuedChange.cachePassObservations = true
+        var changedQueuedWindow = false
+        queuedChange.afterWrite = { id in
+            guard id == 1, !changedQueuedWindow else { return }
+            changedQueuedWindow = true
+            let movedByUser = CGRect(x: -600, y: 225, width: 400, height: 200)
+            queuedChange.frames[2] = movedByUser
+            queuedChange.visible[2] = movedByUser
+        }
+        let queuedResults = await run([request(1, horizontal), request(2, horizontal)], desktop: queuedChange)
+        precondition(queuedResults[1].reason == "windowChanged" && !queuedChange.writes.contains { $0.0 == 2 })
+        pass("same-app queued window changed during an earlier setter receives no writes")
+
+        let queuedHotplug = FakeDesktop()
+        queuedHotplug.afterWrite = { _ in queuedHotplug.current = false }
+        let queuedHotplugResults = await run([request(1, horizontal), request(2, horizontal)], desktop: queuedHotplug)
+        precondition(queuedHotplugResults[1].reason == "displayConfigurationChanged" && !queuedHotplug.writes.contains { $0.0 == 2 })
+        pass("display change during an earlier setter prevents queued writes in the same pass")
+
+        let changedDuringObservation = FakeDesktop()
+        changedDuringObservation.beforeObservation = { _ in changedDuringObservation.current = false }
+        let observationChangeResult = await run([request(1, horizontal)], desktop: changedDuringObservation)[0]
+        precondition(observationChangeResult.reason == "displayConfigurationChanged" && changedDuringObservation.writes.isEmpty)
+        pass("display configuration is rechecked after asynchronous pre-write observation")
 
         let many = FakeDesktop()
         let manyResults = await run((1...35).map { request(UInt32($0), horizontal) }, desktop: many)
