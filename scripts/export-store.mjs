@@ -1,5 +1,6 @@
 import {
   cp,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -23,8 +24,7 @@ if ((await readdir(target)).length)
 
 // Explicit inputs prevent tests, reports, per-extension licenses, scratch files
 // and generated binaries from leaking into the Store submission.
-for (const relative of [
-  "src",
+const exactFiles = new Set([
   ".gitignore",
   "assets/icon.png",
   "README.md",
@@ -33,13 +33,26 @@ for (const relative of [
   "tsconfig.json",
   "swift/Package.swift",
   "swift/Package.resolved",
-  "swift/Sources",
   "scripts/refresh-swift-interface.mjs",
   "package-lock.json",
-]) {
+]);
+const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root })
+  .toString()
+  .split("\0")
+  .filter(Boolean);
+const inputs = tracked.filter(
+  (file) =>
+    exactFiles.has(file) ||
+    file.startsWith("src/") ||
+    file.startsWith("swift/Sources/") ||
+    (file.startsWith("metadata/") && file.endsWith(".png")),
+);
+for (const relative of inputs) {
+  if (!(await lstat(path.join(root, relative))).isFile())
+    throw new Error(`Store inputs must be regular files: ${relative}`);
   const output = path.join(target, relative);
   await mkdir(path.dirname(output), { recursive: true });
-  await cp(path.join(root, relative), output, { recursive: true });
+  await cp(path.join(root, relative), output);
 }
 const manifest = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),

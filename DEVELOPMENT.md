@@ -31,6 +31,6 @@ Submit through the publish script or an equivalent pull request to the official 
 
 ## Store source export
 
-Run `npm run export:store -- <empty-output-folder>` to prepare the Store sources. The exporter keeps runtime sources, the Swift build hook, user documentation and icon. Tests, reports, the per-extension license, repository workflows and test/export scripts stay in this repository. The Store lockfile is regenerated offline from the canonical lockfile. The destination must be empty.
+Run `npm run export:store -- <empty-output-folder>` to prepare the Store sources. The exporter keeps Git-tracked runtime sources, the Swift build hook, user documentation, icon and approved PNG files under metadata. New source/metadata files must be added to Git before export; untracked scratch files and symbolic links are not exported. Tests, reports, the per-extension license, repository workflows and test/export scripts stay in this repository. The Store lockfile is regenerated offline from the canonical lockfile. The destination must be empty.
 
 The canonical ARM/Intel workflow and tests are the development gates; the exported package is validated separately before updating the official PR.
