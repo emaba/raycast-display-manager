@@ -2,7 +2,7 @@
 
 ## Current status
 
-The canonical repository is https://github.com/emaba/raycast-display-manager. It remains private; no Store submission or public release has been made. Six commands are implemented, with Undo deferred. The correction at `fcf8cac` passed the desktop checks described below and stock CI on ARM and Intel. Owner review and the remaining release gates are still required before shipping.
+The canonical public repository is https://github.com/emaba/raycast-display-manager. Six commands are implemented, with Undo deferred. The correction at `fcf8cac` passed the desktop checks described below and stock CI on ARM and Intel. After reviewing the final evidence and limitations, the owner authorized stable local installation, public repository visibility and Store submission on December 1, 2026. Store approval remains external to this project.
 
 The owner reported a Comet window remaining on the built-in display and an unexpectedly wide, short frame. A temporary controlled single-window test validated a manually prepared, maximized source window before any mutation, then recorded numeric AX/WindowServer geometry throughout the transfer and afterward. An invalid starting frame aborted the transfer test. The regression passed and the temporary probe was removed from the shipped source/UI. Earlier automatic fixture-restoration attempts are diagnostic observations, not successful transfer tests.
 
@@ -93,4 +93,6 @@ Initial same-process CG/AX matching remains conservative. Earlier current-deskto
 
 ## Remaining gates
 
-Stock CI is complete at the reviewed source commit. The test app is closed, Moom is restored, and no application windows were detected on the built-in screen at the final inspection. Raycast Free, physical Intel runtime, Stage Manager, inactive Spaces, permission attribution/first-use behavior, three-display wrapping and the wider monitor/app matrix remain unverified. Owner review remains required before public or Store publication; installation of the stable local build and Store metadata/screenshots are separate release steps.
+Stock CI is complete at the reviewed source commit. The test app is closed, Moom is restored, and no application windows were detected on the built-in screen at the final inspection. The owner approved proceeding with the disclosed limitations. Raycast Free, physical Intel runtime, Stage Manager, inactive Spaces, permission attribution/first-use behavior, three-display wrapping and the wider monitor/app matrix remain unverified; publication authorization does not turn these into passed tests.
+
+The owner stopped the development watcher. The optimized distribution artifact from the successful ARM CI job was installed into the existing local registration; all 16 payload files were verified byte-for-byte, and the universal native helper was made executable. List Displays then launched successfully in Raycast with both connected displays. A backup of the preceding local installation is retained outside this repository. Store installation and updates will replace this locally managed setup after approval.

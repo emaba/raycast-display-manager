@@ -2,7 +2,7 @@
 
 Move groups of macOS windows between connected displays, keeping their relative positions and sizes. Uses public AppKit, Accessibility and Core Graphics APIs through [Raycast's official Swift bridge](https://github.com/raycast/extensions-swift-tools).
 
-**Development preview: not ready for Store submission.** See [VALIDATION.md](VALIDATION.md) for verified results and outstanding defects, and [TESTING.md](TESTING.md) for the acceptance matrix. The canonical source is [emaba/raycast-display-manager](https://github.com/emaba/raycast-display-manager). It stays private during development.
+Move, swap and gather eligible windows using six commands. Maximized windows fill the destination work area; ordinary windows preserve the selected position/size policy and can shrink to fit. See [VALIDATION.md](VALIDATION.md) for verified results and [TESTING.md](TESTING.md) for the broader acceptance matrix. The canonical public source is [emaba/raycast-display-manager](https://github.com/emaba/raycast-display-manager). Store availability is subject to Raycast review.
 
 ## Commands
 
@@ -73,7 +73,9 @@ npm run typecheck
 npm run dev
 ```
 
-`npm run dev` registers the extension for development in Raycast. Alternatively use Raycast's Import Extension command and select this folder. `swift:../swift` imports trigger the official CLI's native compilation and generated interfaces. Do not add `@main` or `main.swift` to the Swift executable target; those belong to the bridge generator. Keep both `package-lock.json` and `swift/Package.resolved` committed.
+`npm run dev` registers the extension for development in Raycast. Alternatively use Raycast's Import Extension command and select this folder. To replace the watched development output with an optimized local build, stop the development process and run `npx ray build -e dist` without the project's `-o dist` override; the default CLI output updates the locally registered extension. The watch process is not required for subsequent use. This remains a locally managed installation until replaced with the Store version.
+
+`swift:../swift` imports trigger the official CLI's native compilation and generated interfaces. Do not add `@main` or `main.swift` to the Swift executable target; those belong to the bridge generator. Keep both `package-lock.json` and `swift/Package.resolved` committed.
 
 In development builds, List Displays performs a read-only eligibility inspection and offers Inspect Window Eligibility in its Actions menu. Reports contain application names and numeric bounds, never window titles or contents. Local logs also retain operation counts, skip reasons and geometry differences for diagnosis.
 
@@ -83,9 +85,9 @@ The GitHub Actions workflow builds and checks both macOS ARM and Intel runners. 
 
 ## Release process
 
-Keep this repository as the canonical source. Complete [TESTING.md](TESTING.md), prepare real Store screenshots and verify author/profile metadata. Review the final version with the owner before making the repository public or submitting to the Store. A standalone source repository is separate from the required submission PR in [raycast/extensions](https://github.com/raycast/extensions).
+Keep this repository as the canonical source. Record tested scenarios and remaining limitations in [TESTING.md](TESTING.md) and [VALIDATION.md](VALIDATION.md), prepare real Store screenshots and verify author/profile metadata. The owner reviewed the final evidence and authorized local installation, public repository visibility and Store submission on December 1, 2026. A standalone source repository is separate from the required submission PR in [raycast/extensions](https://github.com/raycast/extensions).
 
-The publish script is prepared but has not been run. Store acceptance is subject to [Raycast's guidelines](https://manual.raycast.com/extensions-guidelines) and [technical review](https://developers.raycast.com/basics/prepare-an-extension-for-store). Native calls using public APIs and the official bridge are architecturally supported; uniqueness, Free behavior and actual shipping behavior remain review/test gates.
+Submit through the publish script or an equivalent pull request to the official repository. Store acceptance is subject to [Raycast's guidelines](https://manual.raycast.com/extensions-guidelines) and [technical review](https://developers.raycast.com/basics/prepare-an-extension-for-store). Native calls use public APIs and the official bridge. Raycast Free runtime remains unverified; the extension does not import the Pro-only Window Management API.
 
 ## License
 

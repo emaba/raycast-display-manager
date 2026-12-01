@@ -46,8 +46,8 @@ Record Raycast/macOS version, account type, display arrangement, app names, expe
 
 ## Publication gates
 
-- [ ] Final revision passes stock ARM/Intel CI and relevant desktop regression tests.
-- [ ] Outstanding limitations are fixed or explicitly accepted by the owner.
-- [ ] Undo remains deferred unless safe cross-invocation identity/lifecycle is demonstrated.
+- [x] Final native correction passes stock ARM/Intel CI and relevant desktop regression tests; see the exact commit/run in VALIDATION.md.
+- [x] Outstanding limitations were disclosed and the owner authorized proceeding.
+- [x] Undo remains deferred unless safe cross-invocation identity/lifecycle is demonstrated.
 - [ ] Recheck current author/profile, slug, distinct value and Store requirements; capture real screenshots without private content.
-- [ ] Owner reviews the final version before making the canonical repository public or submitting a separate official raycast/extensions PR.
+- [x] Owner reviewed the final evidence and authorized public visibility and Store submission on December 1, 2026.
