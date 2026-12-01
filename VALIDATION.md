@@ -1,56 +1,95 @@
 # Validation report — development preview
 
-## Status
+## Current status
 
-The extension remains a private development preview. It has not been submitted to the Raycast Store or made public. The canonical repository is https://github.com/emaba/raycast-display-manager.
+The canonical repository is https://github.com/emaba/raycast-display-manager. It remains private; no Store submission or public release has been made. Six commands are implemented, with Undo deferred. This working revision is still being validated and must not be described as ready to ship.
 
-The initial archive was independently reviewed. Six commands are implemented. Undo remains deferred because a reliable public cross-process window identity and lifecycle strategy has not been established.
+The owner reported a Comet window remaining on the built-in display and an unexpectedly wide, short frame. A controlled single-window test is now available in development List Displays. It validates a manually prepared, maximized source window before any mutation, then records numeric AX/WindowServer geometry throughout the transfer and afterward. An invalid starting frame aborts the transfer test. Earlier automatic fixture-restoration attempts are diagnostic observations, not successful transfer tests.
 
-## Verified desktop results
+## December 1 findings
 
-Tests ran in the owner's actual Raycast session on Apple Silicon with two displays: U28E590 as display 1 and the built-in Retina display as display 2. The owner confirmed the Raycast account name `emaba`; the account is Pro.
+The live Apple Silicon/Pro session has PA279CRV as display 1, 3008 × 1692 logical points, with work area `(0,30,3008,1662)`. The built-in display is display 2 at `(-2056,182,2056,1329)`. Its work area varies by one point with menu-bar state, observed as `(-2056,220,2056,1291)` and `(-2056,221,2056,1290)`.
 
-| Test                                           |                Moved |       Failed |      Skipped | Geometry differences | Evidence                                                                                            |
-| ---------------------------------------------- | -------------------: | -----------: | -----------: | -------------------: | --------------------------------------------------------------------------------------------------- |
-| Initial Move 2 → 1                             | 2 confirmed by owner | Not recorded | Not recorded |         Not recorded | Owner confirmed both disposable test windows arrived.                                               |
-| Maximized window Move 2 → 1                    |                    1 |            0 |            0 |                    1 | AX and WindowServer agreed on the destination. This test preceded the post-transition resize retry. |
-| Corrected Swap 1 ↔ 2                           |                   28 |            0 |            7 |                    5 | Local aggregate log and per-window AX/WindowServer bounds.                                          |
-| Next Display                                   |                    2 |            0 |            7 |                    1 | Local aggregate log and HUD.                                                                        |
-| Previous Display                               |                    2 |            0 |            7 |                    2 | Local aggregate log and HUD.                                                                        |
-| Gather to display 1                            |                   28 |            0 |            0 |                   11 | Owner confirmed no visible windows remained on the built-in display.                                |
-| Later temporary Swap for association diagnosis |                   29 |            0 |            6 |                   10 | Completed; diagnostic inspection and the return Gather were interrupted by the Mac locking.         |
+- The owner clarified that fullscreen means maximized within the usable work area, not native fullscreen in a separate Space.
+- Static inspection found sequential fixed waits, repeated expensive display metadata reads, and top-left mapping that lost centering when actual sizes differed.
+- Geometry now recognizes maximized windows, preserves centering independently per axis, clamps normal sizes after rounding, and avoids cumulative size truncation on repeated round trips.
+- AXPosition sometimes returns `cannotComplete` after moving Firefox even when the same WindowServer window ID has arrived. An earlier rollback caused the visible bounce-back observed by the owner. Post-write verification now follows that operation-local WindowServer ID instead of requiring AXPosition readback.
+- Moom runs on the owner's Mac. The owner accepted later external-manager adjustments, but this does not establish Moom as the cause of the malformed geometry. The owner manually closed Moom; the malformed-frame restoration behavior reproduced without it.
+- Rapid size/position writes returned success while the visible size stayed 3008 × 638. Detailed readback showed a size request taking effect in AX, followed by the position write restoring the prior dimensions. This is a request-ordering defect, not proof that the app refused resizing.
+- Separating diagnostic fixture writes allowed a verified starting frame of `(-2056,221,2056,1290)`. With the earlier transfer implementation, moving that valid maximized source requested `(0,30,3008,1662)` but ended at `(118,142,2838,1596)`, reproducing the transfer defect from a valid source.
+- The transfer implementation now separates shrink, move, destination resize and final positioning. Each write waits for visible geometry to settle before the next write. Rollback uses the same ordering. Polling is shared; it does not add a fixed wait for every window.
+- A regression test models an acknowledged asynchronous resize canceled by a following position write. It reproduces the failure with immediate writes and passes with the phased implementation.
 
-The later temporary Swap is the current outstanding desktop action: after unlocking, complete the read-only inspection and the already-authorized Gather back to display 1. The earlier confirmation that display 2 was empty does not describe the state after this later Swap.
+Automatic fixture restoration was removed from the probe so preparation cannot be confused with the transfer under test. The owner then prepared the source window; the phased implementation passed three controlled Comet transfers, each validating the actual starting frame before mutation.
 
-Both Next and Previous executed successfully in this two-display setup. A controlled test with the pointer on another display, and wrapping across three displays, remains pending. Do not infer those tests passed merely from the operation totals.
+## Controlled Comet regression passed
 
-## Corrections verified or compiled
+The final controlled retest used U28E590 as display 1, with work area `(0,30,3136,1734)`, and the built-in display at `(-2056,467)` with work area near `(-2056,505,2056,1291)`. This differs from the earlier PA279CRV arrangement; do not describe the two hardware setups as a controlled performance comparison. Moom was absent from the running-app inventory during the final controlled cycle.
 
-- Maximized windows filling the work area remain eligible. The original broad work-area exclusion was incorrect.
-- Public geometry supplies only a narrow native-fullscreen heuristic, not exact state detection. No undocumented AXFullScreen attribute is used.
-- Window transfers and rollback are checked against public WindowServer records as well as AX readback.
-- A size request acknowledged without changing the size is retried once after the display transition settles. Remaining geometry differences are reported without assuming their cause.
-- Logs distinguish failed transfers, precise skip reasons and actual geometry differences. Resize requests not attempted because AXSize is not settable are labeled accordingly.
-- Video-mode pixel dimensions come from CGDisplayMode rather than being confused with logical points.
-- The pinned official bridge's stale interface-generation issue is handled by targeted interface invalidation before build/development startup.
+| Direction       | Verified starting WindowServer frame | Verified final frame    | Result         |
+| --------------- | ------------------------------------ | ----------------------- | -------------- |
+| 2 → 1           | `(-2056,506,2056,1290)`              | `(0,30,3136,1734)`      | moved:verified |
+| 1 → 2           | `(0,30,3136,1734)`                   | `(-2056,506,2056,1290)` | moved:verified |
+| 2 → 1, repeated | `(-2056,506,2056,1290)`              | `(0,30,3136,1734)`      | moved:verified |
 
-## Outstanding association defect
+Each probe refused an invalid starting frame, used the production transfer session, and sampled both APIs after completion. The settled size remained correct in delayed samples through roughly 1.5 seconds after transfer. A one-point menu-bar/work-area difference is within verification tolerance. The first run's transfer sampling interval was about 1.36 seconds; probe readbacks and deliberate diagnostic sample waits are not a benchmark of bulk operation time. Only Comet was mutated by these probes.
 
-A live inspection found five unmatched records and two ambiguous Firefox records. A later inspection found four unmatched records and the same two Firefox records. Some AX and WindowServer coordinates disagree by a complete display offset; Firefox has identical window geometry.
+## Final geometry and mixed-app checks
 
-The owner confirmed the affected apps belong to the current desktop. These exclusions must not be dismissed as unsupported inactive Spaces. Do not force a match based on titles, guess window identity, or claim the issue is resolved.
+Four freshly launched disposable windows were checked before the operation: a maximized frame exactly matching the primary work area, a horizontally centered window, a vertically centered window, and an ordinary 2300 × 1500 window larger than the destination. After Swap, the fixture's own AppKit readback verified:
 
-A read-only public hit-testing diagnostic has been compiled. It uses exposed rectangles, AXUIElementCopyElementAtPosition, AXWindow, PID checks and equality with the application's listed AX windows. It never reads window titles, text contents, screenshots or credentials, and does not activate the applications. Runtime association proof is still pending after unlocking. Its geometry tests cover complete occlusion, partial occlusion, unrelated negative-origin windows and invalid viewports.
+| Fixture                | Settled built-in-display frame | Check                                                            |
+| ---------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| Maximized              | `(-2056,506,2056,1290)`        | Fills the usable work area.                                      |
+| Horizontal center only | `(-1323,595,590,447)`          | Horizontal center exact; vertical placement remains independent. |
+| Vertical center only   | `(-1958,965,524,372)`          | Vertical center exact; horizontal placement remains independent. |
+| Large ordinary window  | `(-1997,635,1508,1117)`        | Both dimensions reduced; every edge contained.                   |
 
-## Automated evidence
+Later desktop reports exposed three identical maximized Firefox frames. The original ambiguity skip was therefore a real omission. Public same-frame hit testing now identifies the exposed window, revalidates that exact association before writing, and revisits remaining original IDs after front windows move. It never binds an unmatched tiny CG overlay to a differently sized AX parent. Passes are bounded and preserve original source routes for Swap.
 
-- Commit `02c0afb`: stock Raycast distribution build, lint, type checking, tests and artifact upload passed on both `macos-26` and `macos-26-intel`: https://github.com/emaba/raycast-display-manager/actions/runs/46058266566.
-- The development binary produced on the owner's Mac contains both arm64 and x86_64 architectures.
-- The latest local geometry suite has 22 focused assertions plus 372 preference/bounds combinations, and two argument-test cases.
-- Official SwiftPM release builds with the actual bridge macros and generated entry point passed locally. The headless task process cannot see the interactive desktop, so its empty display list is not desktop proof.
-- Local protocol probes passed for JSON result encoding, malformed argument rejection and exclusion of overlapping operations via the actual native lock.
-- Later source changes need their own CI run; do not attribute the prior commit's CI result to untested source.
+| Later operation                           | Moved / failed / skipped / constrained | Native time | Interpretation                                                                     |
+| ----------------------------------------- | -------------------------------------- | ----------- | ---------------------------------------------------------------------------------- |
+| Next, before the ambiguity correction     | 39 / 0 / 6 / 1                         | 9395 ms     | Zero failures did not mean all windows moved; unresolved windows were skipped.     |
+| Previous, before the ambiguity correction | 39 / 0 / 3 / 0                         | 5512 ms     | Same distinction applies.                                                          |
+| Residual Move 1 → 2                       | 6 / 0 / 0 / 0                          | 3726 ms     | Three Firefox, two TextEdit and one Claude window transferred.                     |
+| Final Swap 1 ↔ 2                          | 42 / 0 / 2 / 0                         | 11050 ms    | One system-dialog exclusion and one transient ambiguity were reported, not hidden. |
+| Final Gather to 1                         | 42 / 0 / 1 / 0                         | 9668 ms     | The excluded record was a nonmodal AXSystemDialog belonging to ChatGPT.            |
 
-## Remaining release gates
+A following attempt to move residual display-1 windows found no windows in scope. After the final Gather, the test app was quit and Moom was reopened. A fresh read-only inspection then found **zero eligible and zero skipped application records on display 2**. All three Firefox CG records were on display 1; a static inspection can mark the occluded pair ambiguous without implying they remain on the wrong screen.
 
-The current-desktop association defect, actual Raycast Free execution, exact permission attribution/first-use behavior, Stage Manager, full-screen edge cases, remaining application/monitor combinations, owner review and Store review remain open. Intel compilation and an Apple Silicon desktop test are not an Intel desktop runtime test. No public or Store release should be represented as ready until the outstanding gates are reviewed.
+The 42-window totals include the four disposable test windows. The temporary Comet-specific probe was removed from the shipped source/UI after recording the regression. Its local reference patch and numeric reports are retained outside the extension checkout. The six product commands remain unchanged.
+
+An experiment with a 150 ms AX setter timeout caused two TextEdit failures. The reliable 500 ms per-window setter timeout was restored. Bulk operations remain app-dependent: the final 42-window Gather took about 9.7 seconds, and the final Swap about 11.1 seconds. No instant-transfer or controlled percentage-speedup claim is made.
+
+## Intermediate desktop measurements
+
+These results preceded the latest animation-ordering fix and are historical evidence, not proof of the final revision. Moom was active. Counts are moved/failed/skipped/constrained.
+
+| Operation   | Counts         | Total native time | Notes                                                                                                                                               |
+| ----------- | -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gather to 1 | 36 / 0 / 3 / 4 | 6060 ms           | A subsequent inspection found no eligible records on display 2 at that moment; Firefox was on display 1.                                            |
+| Next        | 40 / 0 / 3 / 6 | 7639 ms           | Included four disposable geometry windows.                                                                                                          |
+| Previous    | 39 / 1 / 1 / 4 | 7968 ms           | Comet exceeded the target edge and an earlier rollback attempted to return it. The owner subsequently reported it remaining on the built-in screen. |
+
+Do not claim a speedup percentage: no controlled timing baseline was recorded for the original sequential implementation. App API waits, discovery and total transfer time are now logged separately. Up to four apps can answer concurrently while requests within one app remain serialized.
+
+## Earlier desktop evidence
+
+On November 27, with U28E590 as display 1 and the built-in display as display 2, the owner confirmed an initial two-window transfer. A later cycle logged Swap 28/0/7, Next 2/0/7, Previous 2/0/7 and Gather 28/0/0 (moved/failed/skipped), with remaining geometry differences. The owner confirmed the built-in display was empty after that Gather. A subsequent diagnostic Swap logged 29/0/6. Those observations do not describe the current hardware or the current source revision.
+
+The owner later reported a Preview window remaining after Gather. That run classified one Preview record as nonstandard. Role/subrole/modal/settable-status diagnostics were added. On December 1, three ordinary Preview windows were eligible and transferred in intermediate runs; the exact formerly skipped window has not been reproduced. Do not mark the original subrole case fixed solely from those later normal-window transfers.
+
+## Association limits
+
+Initial same-process CG/AX matching remains conservative. Earlier current-desktop snapshots had five unmatched and two ambiguous Firefox records; those exact exclusions did not persist unchanged in the later setup. A later snapshot found two identical small ChatGPT records. Public read-only hit testing associated the exposed front record; the fully occluded one had no exposed point. The validated same-frame exposed-point path is now used for mutation with a second identity check, while unmatched frames remain excluded. Fully occluded unresolved records and unsupported window roles remain limitations, not evidence that the owner's apps were on inactive Spaces.
+
+## Automated and build evidence
+
+- Current tests: two argument cases; 23 focused geometry assertions plus 372 preference/bounds combinations; 21 transfer scenarios, including independent centering, minimum sizes, containment refusal, delayed visible readback, rollback, closed/minimized windows, display changes, shared polling, capped app concurrency and animation cancellation.
+- Swift 6 native compilation and bridge-generated TypeScript checks have passed during development. Full official SwiftPM release builds with the real macros/generated entry point also passed; later edits require their own final checks.
+- Historical commit `02c0afb`: stock Raycast build, lint, type checking, tests and artifact upload passed on ARM and Intel: https://github.com/emaba/raycast-display-manager/actions/runs/46058266566. This does not certify the current uncommitted revision.
+- The headless task process returns no interactive NSScreen entries and lacks desktop AX trust. Actual desktop proof must come from the Raycast session.
+
+## Remaining gates
+
+Run stock CI at the reviewed commit and retain the desktop evidence above. The test app is closed, Moom is restored, and no application windows were detected on the built-in screen at the final inspection. Raycast Free, physical Intel runtime, Stage Manager, inactive Spaces, permission attribution/first-use behavior, three-display wrapping and the wider monitor/app matrix remain unverified. Owner review remains required before public or Store publication.

@@ -72,3 +72,14 @@ precondition(exposedRegions(of: visibilityFrame, behind: [CGRect(x: -100, y: -10
 print("PASS: unrelated negative-origin occluder does not alter hit regions")
 precondition(exposedRegions(of: .zero, behind: []).isEmpty)
 print("PASS: invalid viewport produces no hit point")
+
+let roundTripFrame = CGRect(x: 200, y: 120, width: 900, height: 600)
+let roundTripSource = CGRect(x: 0, y: 30, width: 3008, height: 1662)
+let roundTripTarget = CGRect(x: -2056, y: 221, width: 2056, height: 1290)
+var repeated = roundTripFrame
+for _ in 0..<20 {
+    repeated = mappedFrame(repeated, from: roundTripSource, to: roundTripTarget, scaleSize: true, keepInside: true)
+    repeated = mappedFrame(repeated, from: roundTripTarget, to: roundTripSource, scaleSize: true, keepInside: true)
+}
+precondition(abs(repeated.width - roundTripFrame.width) <= 1 && abs(repeated.height - roundTripFrame.height) <= 1)
+print("PASS: repeated monitor round trips do not accumulate size truncation")

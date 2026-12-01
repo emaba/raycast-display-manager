@@ -23,19 +23,25 @@ Next/previous closes the Raycast window, waits briefly for the previous app to r
 
 ## Preferences
 
-| Preference                 | Default | Behavior                                                                                         |
-| -------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| Preserve relative position | Enabled | Maps the top-left position between source/destination work areas. Disable to center each window. |
-| Preserve relative size     | Enabled | Scales width and height independently; disable to preserve logical size.                         |
-| Keep within display bounds | Enabled | Requests a size/position within the work area, accounting for Dock and menu bar.                 |
-| Show successful summaries  | Enabled | Shows counts in a HUD. Errors, skipped windows and warnings are always reported.                 |
+| Preference                 | Default | Behavior                                                                                            |
+| -------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| Preserve relative position | Enabled | Preserves relative placement and centering independently on each axis. Disable to center both axes. |
+| Preserve relative size     | Enabled | Scales width and height independently; disable to preserve logical size.                            |
+| Keep within display bounds | Enabled | Requests a size/position within the work area, accounting for Dock and menu bar.                    |
+| Show successful summaries  | Enabled | Shows counts in a HUD. Errors, skipped windows and warnings are always reported.                    |
 
-Applications can impose minimum sizes, refuse moves or resize asynchronously. A transfer counts as moved only when both Accessibility and public WindowServer metadata place it predominantly on the destination. A size request is retried once after the display transition is verified, since an early request can be acknowledged without taking effect. Geometry differing from the requested frame is counted as constrained; that label records a difference rather than proving the application caused it. Oversized app-constrained windows keep their top-left corner accessible, but cannot always fit completely. Warnings appear in the extension's logs. Failed transfers trigger best-effort rollback using the original live Accessibility reference, and report whether restoration was verified. Transfers are sequential and not atomic. Concurrent commands are rejected while an operation holds the extension's file lock.
+Maximized means filling the usable work area, not native macOS fullscreen in a separate Space. A maximized source window requests the entire destination work area, independently of the size-scaling preference. Ordinary windows retain the selected size policy and shrink when needed to fit with bounds enabled. Centering is recognized independently on each axis and reapplied using the size the app actually accepts.
+
+Applications can impose minimum sizes, refuse moves or resize asynchronously. An unambiguous initial same-process AX/WindowServer association identifies the live reference. After writing, the same operation-local WindowServer ID verifies the visible destination and geometry. Verification does not depend on apps continuing to answer AXPosition after the move. An AX read failure alone never transfers an arrived window back to its source.
+
+Shrink, move, resize and final positioning run as separate phases, waiting for visible geometry to settle so a position write cannot cancel an in-progress resize. A post-arrival size request and one position correction handle app size constraints. A geometry difference is reported as constrained. If an app or another window manager refuses containment, the transfer remains on the destination and the bounds refusal is reported; the extension does not repeatedly fight external adjustments. Only an unverified destination triggers best-effort rollback, using the original live AX reference and checking WindowServer geometry. Later Moom or other window-manager changes are not overridden persistently.
+
+Up to four apps can answer independently, with requests within one app serialized and one shared polling delay. Operations are not atomic. Concurrent commands are rejected by the extension's file lock. Local logs include operation, discovery and transfer durations plus aggregate time spent on each app's window APIs.
 
 ## Eligibility and limitations
 
 - Only on-screen standard, movable, non-minimized windows belonging to regular, visible apps are eligible. Raycast and system/background apps are excluded.
-- Matching between on-screen Core Graphics records and AX windows uses PID and bounds conservatively. Identical/near-identical frames in the same app are skipped when ambiguous. Multiple distinct windows in one app can be moved.
+- Matching uses PID and bounds conservatively. Same-frame windows can be disambiguated through a public exposed-point hit, revalidated before writing. Occluded candidates are revisited after front windows move, retaining the original IDs/routes for Swap. Still-unresolved records are skipped. Multiple windows in one app can be moved.
 - Counts cover on-screen records on source displays. Minimized, hidden and inactive-Space windows are outside that scope, rather than included in the skipped total. Uninspectable source records are skipped and reported.
 - Inactive Spaces are unsupported. No Space-switching/private WindowServer APIs are used. Identical geometry across Spaces can cause conservative skips. Public APIs do not provide a robust Space-membership guarantee; test this limitation on your configuration.
 - Stage Manager is unverified. Some off-stage windows may be omitted or exposed differently. Do not assume all windows in a Stage Manager group are covered.

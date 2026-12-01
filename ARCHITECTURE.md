@@ -1,61 +1,58 @@
-# Architecture and independent review
+# Architecture
 
-## Design
+## Responsibilities
 
-React/TypeScript defines six Raycast commands and native Root Search arguments. The official `swift:` import builds one Swift executable. Swift handles display enumeration, global point coordinates and window transfers. Public APIs only: AppKit/NSScreen, Core Graphics window bounds, ApplicationServices/AXUIElement and a POSIX advisory file lock. No Pro-only Raycast WindowManagement calls, external runtime dependencies, networking or background service.
+The six TypeScript commands define Raycast entry points, validate display numbers, close Raycast to restore focus, invoke the official Swift bridge and present operation summaries. No Pro-only WindowManagement API or external runtime dependency is used.
 
-The official CLI spawns the compiled helper for each exported function call. Consequently a live AX reference can safely identify a window during a single operation, including rollback, but is not retained for a future command.
+The native code has three responsibilities:
 
-## Corrections to the supplied 0.1.0 archive
+- `WindowEngine.swift` adapts public AppKit, Accessibility and Core Graphics APIs, enumerates displays and candidates, builds routes, runs the operation lock and reports results. Blocking AX calls run off the main actor; AppKit display access stays on the main actor.
+- `WindowPlacement.swift` expresses geometry intent: maximized work-area filling, proportional/absolute sizing, containment and independent horizontal/vertical centering. It recalculates positioning from the size an application accepts.
+- `WindowTransfer.swift` coordinates bounded requests and verification through a small injectable access protocol. It has no application names, AX objects, Raycast dependency or desktop access. Deterministic tests exercise actual transition behavior, delays, errors and concurrency.
 
-- Removed the undocumented `AXFullScreen` attribute from the supplied archive. Ordinary maximized windows remain eligible. A narrow full-display-versus-work-area geometry heuristic handles distinguishable native-fullscreen-like frames; exact fullscreen state is not available through a documented general AX attribute.
-- Replaced pointer-based next/previous selection with focused-window lookup after closing Raycast.
-- Kept display bounds and work areas in the same AppKit-derived logical coordinate system; exposed pixel dimensions and public display UUIDs separately.
-- Added explicit CoreGraphics imports for standalone macOS geometry compilation.
-- Added centering preference, success-notification preference and constrained-window count. Minimized/fullscreen inclusion remains unsupported.
-- Limited eligibility/skip accounting to the route's source displays and counted unmatched on-screen records.
-- Added delayed readback against both AX and public WindowServer window records, verified best-effort rollback, geometry-change checks and cross-process exclusion for overlapping operations. Public CG window IDs are retained only for an individual operation, after an unambiguous initial AX/CG association.
-- Retry an acknowledged but ineffective size request once after the display transition settles.
-- Add read-only development eligibility reports, aggregate local operation logs and precise skip reasons without window titles or contents.
-- Invalidate generated bridge interfaces before build/development startup to address the pinned official generator’s missing inputFiles dependency declarations.
-- Set a process-wide AX messaging timeout; an application-element timeout alone does not cover its window elements.
-- Marked the legacy ApplicationServices import as pre-concurrency so its imported mutable C constants compile under Swift 6.
-- Validated numeric arguments before the native bridge, including its numeric range.
-- Updated Raycast dependencies, switched to the current flat ESLint config, generated npm/Swift lockfiles, expanded tests and added macOS ARM/Intel CI.
-- Replaced a fixed `/tmp` test executable with an isolated temporary directory and cleanup.
-- Preserved the MIT license and original icon. Lint validates icon format/dimensions.
+`Geometry.swift` contains shared rectangle operations, the documented limits of the native-fullscreen geometry heuristic and exposed-region calculations used by read-only diagnostics. There is no networking or background service in the extension.
 
-## Undo decision
+## Identification and verification
 
-Undo remains deferred, as permitted by the requirement to implement it only if technically reliable. No placeholder command claims to restore windows.
+A window must initially have an unambiguous same-process AX/WindowServer association: either a unique frame match or an exposed-point hit returning one of the same-frame AX candidates. A hit never substitutes a differently sized parent window for an unmatched CG record. The operation retains that exact live AX reference and the corresponding public CG window ID. It never relocates a mutation target using a title or a fresh geometry search after writing.
 
-PID, process start time, window title and saved geometry do not uniquely identify a window. Titles can repeat or change, PIDs can be reused, and a replacement window can occupy the same bounds. Core Graphics window IDs cannot be mapped to an AX element through a documented general-purpose public window-ID accessor; `_AXUIElementGetWindow` is private and excluded. `AXIdentifier` is a public optional accessibility attribute, but application-provided values have not been established as unique lifetime IDs for arbitrary windows. Adding title/geometry heuristics would not establish reliable identity.
+After a write, WindowServer bounds for that same ID and PID verify the actual destination and final geometry. AXPosition can temporarily stop answering after a display transition, including in Firefox. Treating that read error as a failed transfer caused visible bounce-back in desktop testing. Verification therefore does not require AX readback after writing. Discovery reads AX geometry once. Before mutation the same CG ID, PID and original frame are checked again. An exposed-point association is also revalidated against current z-order and the exact AX reference; a changed association receives no writes.
 
-A future implementation could retain actual AX references in an explicitly managed helper session, or support a narrowly defined set of apps with validated stable identities and lifecycle events. Either approach requires its own lifecycle, recovery and desktop tests. No unvalidated persistent helper was added.
+The placement first requests the intended frame. Shrink, move, destination resize and final positioning are separate phases. Each waits for visible geometry to settle before the next write, since an immediate position write can cancel an acknowledged but still animating resize. Constrained sizes get extra settling time before positioning. One final position correction uses actual accepted dimensions, preserving independent axis centering and containment where possible. Exact frames and constrained frames are reported separately. An app/window-manager refusal to fit is explicit and does not undo an otherwise verified transfer. An unverified destination can trigger best-effort rollback, checked against the same WindowServer ID. A closed/hidden window receives no further writes.
 
-## Public API limitations
+The operation polls windows together and permits up to four apps to answer concurrently. Each app's references remain serialized. The immutable AX reference wrapper is explicitly Sendable only under that dispatch rule; a concurrency test checks the rule and concurrency cap. There is no unbounded task creation, retry loop or per-window fixed sleep.
 
-The on-screen CG/AX frame match is conservative, not a documented Space-membership mapping. It avoids indiscriminately moving all AX windows from every Space, but ambiguous same-frame windows are skipped. Inactive Spaces and Stage Manager coverage are not promised. AX setters can return success before an app settles, impose minimum sizes, or be rejected. Readback checks reduce false success reports without claiming atomic desktop transactions.
+A lightweight display/work-area comparison stops pending operations after topology changes. One WindowServer snapshot serves each polling pass; expensive display names, UUIDs and mode data are not refreshed per window. Timing logs distinguish discovery, transfer and aggregate per-app API waits.
 
-## Naming and related extensions
+## Geometry and external managers
 
-On 2026-11-27 the full directory tree of `raycast/extensions/extensions` had no `display-manager` slug. Related extensions inspected included `window-layouts` (tiling and saved layouts), `animated-window-manager` (Hammerspoon-based single-window placement), `mise-window-sets` (Mise integration), and `screens` (remote desktop). Display-related extensions often control display modes/inputs rather than transfer groups of windows. A search for an open PR mentioning Display Manager did not reveal an exact matching submission. This is a bounded check, not proof that no competing command or pending PR exists.
+“Maximized” means matching the usable source work area within a small point tolerance. It requests the destination work area even when proportional scaling is disabled. Normal windows follow the existing size preference, shrink if containment is enabled and retain centering independently per axis. Nearest-point rounding avoids accumulating truncation on repeated monitor round trips; sizes are clamped after rounding.
 
-## Official references checked
+The owner runs Moom and explicitly accepted later adjustments by other managers. The extension requests its intended geometry and reports the observed result; it does not persistently enforce a layout or modify another manager's settings. The wide, short Comet-frame regression was reproduced without Moom. Rapid size/position writes canceled pending animation; phased writes passed three controlled maximized Comet transfers in both directions. Moom's presence was not treated as an explanation for the defect.
+
+Native macOS fullscreen uses separate Spaces and remains outside the feature scope. A narrow full-display-versus-work-area heuristic is used only where public geometry distinguishes it; no undocumented AXFullScreen attribute is used.
+
+## Conservative eligibility limits
+
+Only standard, movable, non-minimized on-screen windows belonging to regular visible apps are included. Exposed identical geometries can be resolved through public hit testing, with PID, same-frame membership and exact AX-reference checks. Fully occluded candidates are deferred while front windows move. Discovery passes retain the original CG IDs, frames and routes so a moved window cannot be swapped back accidentally. Exposed ambiguous windows are handled before ordinary incoming windows can cover them. Remaining unresolved candidates are skipped; no window raising, app activation or private ID accessor is used. Current-desktop AX/WindowServer association omissions have been observed and remain a limitation, not evidence that the owner's windows belong to inactive Spaces. Inactive Spaces and Stage Manager are not promised.
+
+Development diagnostics use the same public AXUIElementCopyElementAtPosition/AXWindow association checks. Three stacked maximized Firefox windows were initially skipped; exposed-point discovery plus subsequent passes moved them successfully. A static read-only inspection can still show occluded candidates as ambiguous because it does not move the windows that cover them. This is distinct from a command's final skipped count.
+
+## Undo remains deferred
+
+The official CLI starts a new helper process for each invocation. An operation-local AX reference or CG window ID does not establish safe identity for a later Undo command. PID, titles and saved bounds can repeat, and application-provided AXIdentifier values have not been established as unique lifetime identifiers for arbitrary apps. The private `_AXUIElementGetWindow` accessor is excluded. No placeholder Undo command or unvalidated persistent helper is added.
+
+## Build and privacy
+
+The official Swift bridge is pinned with a lockfile. Its generator omits Swift input dependencies from generated interface commands; prebuild/predev hooks invalidate only generated interfaces while retaining compiled dependencies. The legacy ApplicationServices import is marked pre-concurrency for Swift 6 C constants.
+
+Runtime code uses public AppKit/NSScreen, ApplicationServices/AXUIElement, Core Graphics and a POSIX advisory file lock. It does not read window titles, document text, screenshots, credentials or private keys. Logs contain app names, numeric bounds, counts, API error statuses and timing only. No external runtime window manager, Homebrew installation, network service or persistent helper is required.
+
+## References
 
 - https://github.com/raycast/extensions-swift-tools
 - https://developers.raycast.com/api-reference/window-management
 - https://developers.raycast.com/information/manifest
-- https://developers.raycast.com/basics/prepare-an-extension-for-store
-- https://manual.raycast.com/extensions-guidelines
-- https://github.com/raycast/extensions
 - https://developer.apple.com/documentation/applicationservices/axuielement
+- https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:)
 - https://developer.apple.com/documentation/applicationservices/kaxidentifierattribute
-
-## Live findings and remaining limits
-
-The actual desktop exposed both ordinary maximized windows and AX/WindowServer coordinate disagreements. A maximized cmux window was transferred from display 2 to 1 and verified by both APIs. Its first size request was accepted without changing its size; this motivated the bounded post-transition retry, which was then exercised in the later approved mixed-app cycle. Remaining geometry differences are reported explicitly.
-
-Read-only inspection also found five records whose AX and WindowServer coordinates disagreed and two identical Firefox geometries with multiple AX matches. These are intentionally excluded while identity/visibility is uncertain. The owner confirmed the affected apps belong to the current desktop. The exclusions therefore remain an implementation defect; the report does not establish their underlying cause. Do not force a match based on a window title or assume all on-screen metadata maps cleanly to AX.
-
-Read-only development diagnostics now also test exposed points using public AXUIElementCopyElementAtPosition and AXWindow attributes. The current inspection requires equality with an element in the app's AXWindows list and matching PID. No pixel/image capture, text content, title reads, app activation or private window-ID accessor is used. Runtime proof of this association path is pending; no mutation path relies on it yet.

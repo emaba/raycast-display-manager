@@ -15,6 +15,10 @@ interface Preferences {
   showNotification: boolean;
 }
 interface MoveResult {
+  elapsedMs: number;
+  discoveryMs: number;
+  transferMs: number;
+  appTimingsMs: Record<string, number>;
   moved: number;
   failed: number;
   skipped: number;
@@ -46,7 +50,10 @@ export async function runMove(
       ),
     );
     console.info(
-      `Display Manager ${mode} (${source} -> ${destination}): ${result.moved} moved, ${result.failed} failed, ${result.skipped} skipped, ${result.constrained} geometry differences; skip reasons: ${JSON.stringify(result.skipReasons)}`,
+      `Display Manager ${mode} (${source} -> ${destination}): ${result.moved} moved, ${result.failed} failed, ${result.skipped} skipped, ${result.constrained} geometry differences; ${result.elapsedMs} ms total (${result.discoveryMs} ms discovery, ${result.transferMs} ms transfer); skip reasons: ${JSON.stringify(result.skipReasons)}`,
+    );
+    console.info(
+      `Window API time by app (ms): ${JSON.stringify(result.appTimingsMs)}`,
     );
     if (result.details.length) console.warn(result.details.join("\n"));
     if (

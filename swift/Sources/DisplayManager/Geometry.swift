@@ -4,22 +4,8 @@ import CoreGraphics
 // All rectangles are in global, top-left-origin logical points.
 func mappedFrame(_ frame: CGRect, from source: CGRect, to target: CGRect,
                  scaleSize: Bool, keepInside: Bool, relativePosition: Bool = true) -> CGRect {
-    guard validFrame(frame), validFrame(source), validFrame(target) else {
-        return frame
-    }
-    let x = target.minX + (frame.minX - source.minX) / source.width * target.width
-    let y = target.minY + (frame.minY - source.minY) / source.height * target.height
-    var width = scaleSize ? frame.width * target.width / source.width : frame.width
-    var height = scaleSize ? frame.height * target.height / source.height : frame.height
-    var left = relativePosition ? x : target.midX - width / 2
-    var top = relativePosition ? y : target.midY - height / 2
-    if keepInside {
-        width = min(width, target.width)
-        height = min(height, target.height)
-        left = max(target.minX, min(left, target.maxX - width))
-        top = max(target.minY, min(top, target.maxY - height))
-    }
-    return CGRect(x: left.rounded(), y: top.rounded(), width: width.rounded(), height: height.rounded())
+    WindowPlacement(sourceFrame: frame, sourceArea: source, targetArea: target,
+                    scaleSize: scaleSize, keepInside: keepInside, relativePosition: relativePosition).requestedFrame
 }
 
 func overlapArea(_ a: CGRect, _ b: CGRect) -> CGFloat {

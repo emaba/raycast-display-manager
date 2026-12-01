@@ -1,76 +1,53 @@
-# Validation and release gates
+# Testing
 
-## Evidence from 2026-11-27
+See [VALIDATION.md](VALIDATION.md) for dated evidence and unresolved findings. Historical checks do not certify a later source revision.
 
-See [VALIDATION.md](VALIDATION.md) for the latest desktop test results, exact CI evidence and remaining defects.
-
-The supplied 0.1.0 archive was independently reviewed on an Apple Silicon Mac reporting macOS 27.2.1 and Swift 6.4.2. Prior handover claims were not treated as proof.
-
-| Check                                             | Result                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm dependencies and lockfile                     | Installed; npm audit reported zero vulnerabilities at installation.                                                                                                                                                                                                                                                                                                                                                                   |
-| Raycast manifest, author and icon                 | Lint passed. Author `emaba` and active Pro subscription confirmed in the actual Raycast Account screen. The public profile returned HTTP 404, so it was not used as identity proof.                                                                                                                                                                                                                                                   |
-| ESLint and Prettier                               | Passed.                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Numeric argument tests                            | Two test cases passed, including invalid/ambiguous inputs and native integer range.                                                                                                                                                                                                                                                                                                                                                   |
-| Swift geometry suite                              | Passed: 22 focused assertions plus 372 combinations of scale, position, negative/fractional origins and portrait bounds.                                                                                                                                                                                                                                                                                                              |
-| Standalone native engine compilation              | Compiled against the macOS SDK. This excludes the bridge macros and does not prove a Raycast build.                                                                                                                                                                                                                                                                                                                                   |
-| Official SwiftPM bridge build                     | Passed in release mode with real macro expansion, generated Swift entry point and generated TypeScript signatures. The built helper returned the expected JSON string for List Displays.                                                                                                                                                                                                                                              |
-| TypeScript check                                  | Passed against the actual bridge-generated signatures, wrapped in a temporary ignored module declaration for the local check. Stock Raycast generation remains a separate CI gate.                                                                                                                                                                                                                                                    |
-| Native engine compile targets                     | Swift 6 engine-only type checking passed for arm64 and x86_64 with a macOS 13 deployment target; this is not an Intel runtime test.                                                                                                                                                                                                                                                                                                   |
-| Desktop probe from the task terminal              | Returned zero NSScreen entries and `AXIsProcessTrusted() == false`. This restricted execution context cannot validate the user's connected monitors.                                                                                                                                                                                                                                                                                  |
-| List Displays inside Raycast                      | Passed: primary U28E590 at (0, 0), 3136 × 1764 logical points, work area 3136 × 1734 at (0, 30); built-in display at (-2056, 467), 2056 × 1329 logical points, work area 2056 × 1291 at (-2056, 505). Both UUIDs and session IDs appeared. A live scaled-display finding led to using CGDisplayMode.pixelWidth/pixelHeight for mode pixels.                                                                                           |
-| Official bridge protocol probes                   | Passed locally: JSON-encoded display-list result, malformed argument rejection and rejection of a concurrent operation while the same file lock is held. Linked libraries are macOS/system Swift libraries.                                                                                                                                                                                                                           |
-| Real desktop transfers                            | The owner confirmed the initial two test windows moved 2 → 1. A later maximized cmux window moved 2 → 1 with AX and WindowServer agreement: 1 moved, 0 failed, 0 skipped, 1 geometry difference. Requested size 3136 × 1733 remained 2056 × 1290 despite AX accepting the initial size request. The later approved cycle exercised the post-transition resize retry; see VALIDATION.md for totals and remaining geometry differences. |
-| Mixed-app runtime test                            | The corrected cycle recorded Swap 28/0/7, Next 2/0/7, Previous 2/0/7 and Gather 28/0/0 (moved/failed/skipped). The owner confirmed the built-in display was empty after that Gather. Remaining association exclusions are open defects, and a later temporary diagnostic Swap still requires a return Gather after unlocking.                                                                                                         |
-| Read-only eligibility diagnosis                   | A bounded desktop snapshot found 26 eligible records on display 1 and one maximized cmux window on display 2; five unmatched and two ambiguous records were excluded. The formerly broad maximized-window exclusion has been removed.                                                                                                                                                                                                 |
-| Confirmed Gather result                           | Before the maximized-window correction, the authorized Gather to display 1 showed 0 moved, 0 failed, 1 skipped, with the old screen-filling exclusion reason. This is not a successful transfer test.                                                                                                                                                                                                                                 |
-| CI at c7e3af1                                     | Both macos-26 and macos-26-intel jobs passed lint, tests, stock Raycast distribution build, type checking and artifact upload: https://github.com/emaba/raycast-display-manager/actions/runs/46054312804 . Later fixes require CI at their own commit.                                                                                                                                                                                |
-| Raycast Free                                      | No Pro-only API imported; actual Free-account execution pending.                                                                                                                                                                                                                                                                                                                                                                      |
-| Stage Manager, inactive Spaces, minimum-size apps | Desktop checks pending; inactive Spaces explicitly unsupported.                                                                                                                                                                                                                                                                                                                                                                       |
-| Raycast import and development build              | Imported successfully through the UI. The owner ran `npm run dev` in fish and reported successful Swift compilation, generated types and full extension build, including automatic rebuild on package.json changes.                                                                                                                                                                                                                   |
-| Publication                                       | Private GitHub development repository created and source pushed. No public release or Store submission.                                                                                                                                                                                                                                                                                                                               |
-
-The first official Raycast CLI build could not create its build directory until access was granted. A later attempt reached `xcodebuild`, which reported no project/workspace/package in the Swift directory under this session's restricted execution context. A separate official SwiftPM package build is used to validate the actual macros/native executable. Do not equate that with a successful stock `npm run build`.
-
-Local tests used project-contained compiler caches because the task cannot write to the default cache locations. A temporary local Swift launcher disabled SwiftPM's nested package-build sandbox; it does not change the project or the default build commands. An initial geometry compiler crash came from using both canonical and `../..` spellings for the same compiler cache; using a separate canonical cache resolved it. A subsequent geometry compilation identified the missing explicit CoreGraphics import and it was fixed.
-
-## Repeatable automated checks
+## Automated checks
 
 ```fish
 npm ci
-npm run lint
 npm test
+npm run lint
 npm run build
 npm run typecheck
 ```
 
-`npm run build` must compile the Swift package. Merely transpiling TypeScript or compiling Geometry.swift is insufficient. The GitHub Actions matrix runs lint, tests, official Raycast distribution build and full type checking on macOS ARM and Intel runners. Inspect the workflow at the exact commit being reviewed. CI does not have a representative interactive user desktop and cannot certify actual transfers or Free behavior.
+The geometry tests compile as standalone Swift. The transfer suite uses an injectable desktop adapter and virtual clock, including delayed WindowServer updates and setters that acknowledge before completing animations. The concurrency test checks both the four-app cap and serialization within each app. No test reads a user's window contents.
 
-## Desktop acceptance matrix
+`npm run build` must compile the real Swift package and generated bridge. Engine-only compilation or TypeScript transpilation is not an equivalent check. CI runs lint, tests, official Raycast distribution build and type checking on macOS ARM and Intel. CI has no representative interactive desktop.
 
-Record Raycast version, subscription, macOS, monitor arrangement, app names, expected/actual geometry and summary counts. Use disposable test windows, then check ordinary apps. Do not capture document contents, window titles or credentials in evidence.
+Local restricted builds use project-contained compiler caches. The official SwiftPM release build can be checked separately when the task terminal cannot run the stock Raycast Xcode workflow. With Swift Build, `-debug-info-format none` avoids an environment-denied dSYM step; this workaround does not replace the stock CI gate. The interactive development watcher has built the real helper and generated interfaces inside the owner's Raycast session.
 
-- [ ] Run List Displays inside Raycast; compare number, name, UUID, logical size, pixels, origin and work area with macOS settings.
-- [ ] Validate first-run Accessibility prompt and identify the actual requesting process/app. Retry after enabling access; confirm denial produces a useful message and no moves.
-- [ ] Verify window bounds metadata works without Screen Recording permission.
-- [ ] Move two distinct windows from one app and one from another. Confirm only source-display windows are touched.
-- [ ] Move / Swap / Gather: verify original snapshot routing, correct destination, proportional coordinates and dimensions, and summary totals.
-- [ ] Next / Previous: place pointer on a different monitor from the focused window; verify the focused window's monitor determines the source. Check invocation by Root Search and hotkey.
-- [ ] Test each of the four preference combinations for position/size and each bounds/notification setting. Errors and skipped/constrained warnings remain visible with success summaries disabled.
-- [ ] Two matching monitors; different scaling; portrait/landscape; display to the left or above primary; three monitors; primary changed; reconnect; mirror mode; one display.
-- [ ] Finder, Safari, Terminal, Electron and Office; same-app identical/near-identical frames; spanning windows; app-imposed minimum sizes and fixed-size windows.
-- [ ] Ordinary maximized windows remain eligible. Minimized/hidden/modal/system windows remain excluded; test distinguishable native-fullscreen geometry and document the public-API detection limits. Check identical frames across inactive Spaces conservatively skip; no inactive-Space support is promised.
-- [ ] Stage Manager off/on: document omissions and any unexpected exposed windows before claiming support.
-- [ ] Window closed/moved/minimized mid-operation; app unresponsive; rapid concurrent commands; monitor disconnected; Dock/work-area change. Confirm partial summaries and rollback reporting.
-- [ ] Run under Raycast Free and Pro. A Pro account alone does not prove Free support.
-- [ ] Install the actual distribution build on Apple Silicon and Intel within the supported macOS range. Compilation on two runners alone does not prove deployment compatibility.
+## Recorded Comet regression
 
-## Store gates
+The temporary development probe validated a manually prepared, maximized source window before mutation, then recorded numeric AX/WindowServer geometry through the production transfer session and after completion. A malformed source aborted the transfer test. Three runs passed in both directions. The Comet-specific UI/native instrumentation was removed after the fix; the local reference patch and reports are outside the extension checkout.
 
-- [ ] Automated checks green at the release commit, including stock Raycast build.
-- [ ] Desktop matrix completed or explicit limitations accepted by the owner.
-- [ ] Undo requirement reviewed: deferred unless a safe public identity/lifecycle design is demonstrated.
-- [ ] Current author/profile, slug, unique value and Store rules rechecked.
-- [ ] Real screenshots captured without private content; light/dark UI reviewed.
-- [ ] Owner reviews the final version before publication.
-- [ ] Make the canonical repository public only when ready; prepare a separate official `raycast/extensions` submission PR after owner approval.
+The permanent headless regression models a resize acknowledged before animation completes, then canceled by an immediate position write. It proves that the phased transfer waits for visible completion. Other cases cover independent axis centering, shrinking, position retry, invalidated exposed-point identity and rejection of an equal split between displays.
+
+For a new desktop reproduction, prepare and verify the source geometry independently, record actual destination bounds and delayed readback, and change one external condition at a time. An attempted restoration of an already malformed window is not a valid test of maximization preservation.
+
+## Desktop acceptance
+
+Record Raycast/macOS version, account type, display arrangement, app names, expected/actual numeric geometry, counts and timings. Use disposable windows before mixed-app tests. Keep document contents, titles and credentials out of evidence.
+
+- [ ] List Displays: compare names, numbers, UUIDs, logical points, mode pixels, origins and work areas.
+- [ ] Move, Swap, Gather, Next and Previous: verify route selection, snapshot routing, arrival and final screen state with the final source revision.
+- [ ] Next/Previous: pointer on a different display from the focused window; Root Search and hotkey invocation; three-display wrap.
+- [ ] Maximized work-area windows remain maximized on the destination. Ordinary windows shrink when needed and preserve horizontal-only, vertical-only and two-axis centering.
+- [ ] Test size/position preferences, bounds disabled and notifications disabled; warnings must remain visible.
+- [ ] Finder, Preview, native apps, browsers, Electron and Office; fixed/minimum sizes; multiple same-app windows; identical and spanning geometries.
+- [ ] App animations: one setter must not cancel an in-progress resize/move. Check actual settled geometry, not only AX success codes.
+- [ ] Moom or another manager: report constraints and later adjustments without persistent enforcement or bounce-back for an AX read error.
+- [ ] Closed/minimized/hidden window, unresponsive app, concurrent commands, disconnected display and changed Dock/work area. Check partial summaries and rollback verification.
+- [ ] Different scaling, portrait, negative/above-primary layouts, identical monitors, reconnect/primary change, mirror mode and one display.
+- [ ] Ordinary maximization versus distinguishable native fullscreen; inactive-Space identity limits; Stage Manager off/on.
+- [ ] First-use Accessibility grant/denial and requesting-app attribution; window bounds without Screen Recording.
+- [ ] Actual Raycast Free and Pro; physical Apple Silicon and Intel runtime within supported macOS versions.
+
+## Publication gates
+
+- [ ] Final revision passes stock ARM/Intel CI and relevant desktop regression tests.
+- [ ] Outstanding limitations are fixed or explicitly accepted by the owner.
+- [ ] Undo remains deferred unless safe cross-invocation identity/lifecycle is demonstrated.
+- [ ] Recheck current author/profile, slug, distinct value and Store requirements; capture real screenshots without private content.
+- [ ] Owner reviews the final version before making the canonical repository public or submitting a separate official raycast/extensions PR.
